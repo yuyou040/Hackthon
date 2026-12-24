@@ -1,0 +1,21 @@
+; 项目自带 PHP 配置，启动时用 -c php.ini 加载，不改动系统全局配置。
+; 把下面这行改成你机器上 PHP 的 ext 目录（php -i | findstr extension_dir 可以查）
+; Windows 用 winget 装的通常在 %LOCALAPPDATA%\Microsoft\WinGet\Packages\PHP.PHP.NTS.*\ext
+
+extension_dir = "C:\path\to\php\ext"
+
+extension = pdo_sqlite
+extension = sqlite3
+extension = curl
+extension = mbstring
+extension = openssl
+
+date.timezone = Asia/Shanghai
+
+error_reporting = E_ALL
+display_errors = On
+log_errors = Off
+
+; 上传与本项目无关，保持默认即可
+post_max_size = 32M
+upload_max_filesize = 32M

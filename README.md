@@ -1,0 +1,145 @@
+# AI 任务流程助手（PHP 版）
+
+SCR 作业全生命周期编排的可运行骨架：一个 SCR 番号就是一个作业容器，固定六个大阶段，阶段内有可增删的节点链，节点绑定 skill 产出内容，人工确认后流向下游。
+
+这是 `F:\Hackathon`（Next.js 15 + Fluent UI + `node:sqlite`）那套的 **PHP 重写版**：功能与业务规则一一对应，技术栈换成零依赖的原生 PHP 8 + PDO SQLite + 服务端渲染。
+
+## 技术栈
+
+- PHP 8.3（PDO SQLite），无框架、无 Composer 依赖
+- SQLite 存库，PDO 预处理语句 + 事务
+- 服务端渲染视图（`views/`），无构建步骤，无前端框架
+- 手写 CSS（`public/assets/app.css`），但**颜色、圆角、字号、阴影全部取自 Fluent UI v9 的 `teamsLightTheme` / `teamsDarkTheme`**，见下节
+
+## 快速开始
+
+```bat
+serve.cmd            :: 默认 http://127.0.0.1:8090
+serve.cmd 8091       :: 换端口
+```
+
+等价的手工命令（在项目根目录）：
+
+```bat
+php -c php.ini -S 127.0.0.1:8090 -t public public\router.php
+```
+
+首次打开会自动创建 `data/app.db`、建表、写入六阶段模板、13 个 skill、12 个节点模板，以及一笔示例作业 `SCR-2026-0001`（进度 4/6，当前阶段 CT）。
+
+首次运行 `serve.cmd` 会自动从 `php.ini.example` 复制出 `php.ini`，**然后你需要把里面的 `extension_dir` 改成自己机器上 PHP 的 ext 目录**（`php.ini` 已被 `.gitignore` 忽略，不会带着别人的本机路径进仓库）。
+
+> `php.ini` 只用来加载 `pdo_sqlite` 等扩展，不改动系统全局配置。查 ext 目录：`php -i | findstr extension_dir`。
+
+### 环境变量
+
+支持系统环境变量，或在项目根建 `.env.local`（参考 `.env.example`）：
+
+| 变量 | 必填 | 说明 |
+| --- | --- | --- |
+| `AI_API_KEY` | 否 | OpenAI 兼容接口的 key。**留空即进入 mock 模式** |
+| `AI_BASE_URL` | 否 | 兼容接口 base URL，默认 `https://api.openai.com/v1`（请求 `{base}/chat/completions`） |
+| `AI_MODEL` | 否 | 模型名，默认 `gpt-4o-mini` |
+| `DATABASE_PATH` | 否 | SQLite 文件路径，默认 `data/app.db` |
+
+- 未配置 `AI_API_KEY` 时页面右上角显示「Mock 模式」，点「运行 skill」生成本地占位产物，编辑 / 保存 / 提交 / 人工通过 / 阶段推进全流程都能点通。
+- 配置 key 后同一按钮调用真实模型；调用失败会把错误放进页首提示条，不影响手工编辑产物。
+
+## 配色与 Fluent 的对齐方式
+
+`public/assets/tokens.css` 不是手写的，是从原版依赖里直接导出的 Fluent token 表：
+
+```bat
+:: 在原版目录（有 node_modules 的地方）执行，产出 459 个 CSS 变量
+node -e "const fs=require('fs'),R=require('@fluentui/react-components'),L=R.teamsLightTheme,D=R.teamsDarkTheme,k=Object.keys(L).sort(),p=t=>k.map(x=>'  --fluent-'+x+': '+t[x]+';').join('\n');fs.writeFileSync('fluent_tokens.css',':root {\n'+p(L)+'\n}\n\nhtml[data-theme=\'dark\'] {\n'+p(D)+'\n}\n')"
+```
+
+所以 `--fluent-colorBrandBackground`、`--fluent-shadow2`、`--fluent-fontSizeBase300` 这些值与 Next.js 版 `tokens.xxx` 完全一致；`app.css` 里的语义变量（`--bg`、`--surface`、`--brand`…）再指向它们，深色主题只需切换 `html[data-theme]`，不用维护第二套色值。
+
+组件尺寸也照原版量过：表格行高 44px、表头 32px、单元格左右内边距 8px、状态色条 4×32px、进度条 96×2px、徽章 16px 高 / 10px 字、主按钮 32px 高 / `5px 12px` 内边距。
+
+对不齐的部分是**组件行为**（Fluent 的 Dialog 焦点陷阱、Tooltip、MessageBar 动效、Switch 动画），这部分是手写近似。
+
+
+
+1. **作业列表 `/`**：SCR 番号、案件名、当前阶段、`已完成阶段/总阶段` 进度、状态色条；右上「新建作业」打开原生 `<dialog>` 弹窗，提交后自动实例化六个阶段。
+2. **作业详情 `/jobs/{id}`**：顶部阶段轴（当前阶段高亮、被删阶段不显示），下方所选阶段的节点链；可在任意位置插入节点、追加节点、删除节点（只影响本作业）。
+3. **节点工作区 `/jobs/{id}/nodes/{nodeId}`**：顶部列出上游产物与依赖是否就绪；左侧逐个 skill 的产物可编辑 / 重新生成 / 保存；右侧「提交人工确认 → 通过 / 驳回」，通过后产物锁定并推进下游。
+
+## 路由
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| GET | `/` | 作业列表 |
+| GET | `/jobs/{id}?stage=` | 作业详情（阶段轴 + 节点链） |
+| GET | `/jobs/{id}/nodes/{nodeId}` | 节点工作区 |
+| POST | `/jobs` | 新建作业 |
+| POST | `/jobs/{id}/stages/{stageId}/delete` | 删除阶段 |
+| POST | `/jobs/{id}/stages/{stageId}/nodes` | 新增节点（插入 / 追加，带 skill 勾选） |
+| POST | `/jobs/{id}/nodes/{nodeId}/delete` | 删除节点 |
+| POST | `/jobs/{id}/nodes/{nodeId}/skills/{skillId}/save` | 保存产物草稿 |
+| POST | `/jobs/{id}/nodes/{nodeId}/skills/{skillId}/run` | 运行 skill 生成产物 |
+| POST | `/jobs/{id}/nodes/{nodeId}/submit` | 提交人工确认 |
+| POST | `/jobs/{id}/nodes/{nodeId}/approve` | 人工通过并推进 |
+| POST | `/jobs/{id}/nodes/{nodeId}/reject` | 驳回修改 |
+| GET | `/theme/{light|dark}?back=` | 切换主题 |
+
+所有写操作都是「POST → 303 重定向 → GET 展示」，提示信息走 session flash。
+
+## 业务规则落地方式
+
+- **六个阶段固定**：`stage_templates` 只有 PN、FD&CTD、DD&UTD、MK、CT、UT 六条；新建作业时全部实例化到 `job_stages`，没有插入阶段的入口。
+- **阶段可删**：删的是本作业的 `job_stages` 行（级联删节点与产物），模板不受影响；轴只渲染剩余阶段，至少保留一个阶段。
+- **节点模板 + 作业内自定义**：新建作业按 `node_templates` + `template_node_skills` 复制节点与 skill 绑定；插入 / 追加的节点写入 `nodes`（`source='custom'`），创建时可勾选 skill。
+- **skill 1..N**：`node_skills` 保存顺序绑定，一个节点可挂多个 skill，按 `seq` 依次展示与生成。
+- **人工确认门禁**：`nodes.status` 为 未开始 / 进行中 / 待确认 / 完成；所有已绑定 skill 都有产物才允许提交或通过；通过后产物置 `confirmed`、下一个节点启动；阶段内最后一个节点通过时阶段完成并自动推进（最后一阶段通过后作业变已完成）。
+- **上游产物**：节点工作区按「更早阶段或同阶段更早节点」汇总产物，并用 skill 的 `requires` 标注依赖是否就绪（未就绪只提示，不阻塞初稿生成）。
+
+## 目录结构
+
+```
+public/
+  index.php              前端控制器：路由 + 各动作的处理
+  router.php             PHP 内置服务器的路由脚本（静态文件直出）
+  assets/tokens.css      Fluent Teams 主题 token（自动导出，勿手改）
+  assets/app.css         样式（语义变量 → token 映射）
+app/
+  bootstrap.php          自动加载、时区、session
+  helpers.php            环境变量、转义、flash、渲染、状态色等
+  Database.php           PDO 单例、建表、事务包装
+  schema.sql             八张表 + 索引
+  Seed.php               六阶段 / skill / 节点模板 / 示例 SCR
+  Repo.php               阶段实例化、作业状态重算
+  Queries.php            列表、详情、节点工作区查询
+  Workflow.php           新建 / 增删节点与阶段 / 产物生成与保存 / 确认推进
+  Ai.php                 OpenAI 兼容适配 + mock 模式
+views/
+  layout.php             全局壳（头部、主题切换、flash）
+  jobs/index.php         作业列表
+  jobs/show.php          阶段轴 + 节点链
+  nodes/show.php         节点工作区
+  partials/node-form.php 新增节点表单
+data/app.db              SQLite（首次访问自动创建）
+scripts/reset-db.php     重置数据库
+```
+
+## 重置数据库
+
+```bat
+php -c php.ini scripts/reset-db.php
+```
+
+删掉 `data/app.db`（含 `-wal` / `-shm`），下次打开页面自动重建并写种子数据。
+
+## 与 Next.js 版的差异
+
+- 交互从 React 客户端组件换成服务端渲染 + 表单 POST，没有前端路由，页面整页刷新。
+- 「新建作业」用原生 `<dialog>` + `showModal()`：遮罩、焦点陷阱、Esc 关闭、层级都由浏览器负责，样式按 Fluent DialogSurface（8px 圆角、`shadow64`、600px 宽、24px 内边距、150ms 进场动画）复刻；页面里那段 8 行脚本只做 `showModal()/close()` 的开关。
+- 「新增节点」仍是页内 `<details>` 折叠表单；删除类操作改用浏览器 `confirm()`。
+- 没有 TypeScript 类型，字段形状由 `Queries` 返回的数组约定。
+- 业务逻辑、表结构、种子数据、状态机与原版保持一致，包括原版的两处已知行为：上游产物不区分 draft / confirmed 都会流到下游；`approve` 不强制节点先处于「待确认」。
+
+## 已知边界
+
+- 阶段模板与 skill 仍由种子数据提供，没有可视化模板管理界面。
+- 单用户本地场景，无账号 / 权限 / CSRF 令牌；作业删除未开放。
+- 模型调用为非流式，超时 90 秒。
