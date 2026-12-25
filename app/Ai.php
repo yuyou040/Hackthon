@@ -229,29 +229,42 @@ final class Ai
             ],
         ];
 
-        $res = self::postJson(self::baseUrl() . '/chat/completions', $payload, 20, self::timeout());
-        if ($res['status'] < 200 || $res['status'] >= 300) {
-            throw new \RuntimeException(
-                '模型调用失败（HTTP ' . $res['status'] . '）：' . (self::truncate($res['body'], 300) ?: '无返回内容')
-            );
+        // 推理类模型（ERNIE 5.5、qwen3）会先花 token 写思维链，正文才在 content。
+        // 思维链绝不能当正文落库——那等于把思考过程当成交付物。所以 content 为空时
+        // 宁可放宽一次预算重试，也不取 reasoning / reasoning_content。
+        $budgets = [self::maxTokens()];
+        if (self::maxTokens() < 8192) {
+            $budgets[] = 8192;
         }
 
-        $data = json_decode($res['body'], true);
-        $message = $data['choices'][0]['message'] ?? [];
-        $content = $message['content'] ?? null;
-
-        // 推理类模型（如 qwen3）可能把正文全放进 reasoning，这里兜底取用
-        if (!is_string($content) || trim($content) === '') {
-            $fallback = $message['reasoning'] ?? ($message['reasoning_content'] ?? null);
-            if (is_string($fallback) && trim($fallback) !== '') {
-                $content = trim($fallback);
+        $reasoningLen = 0;
+        foreach ($budgets as $index => $budget) {
+            $payload['max_tokens'] = $budget;
+            $res = self::postJson(self::baseUrl() . '/chat/completions', $payload, 20, self::timeout());
+            if ($res['status'] < 200 || $res['status'] >= 300) {
+                throw new \RuntimeException(
+                    '模型调用失败（HTTP ' . $res['status'] . '）：' . (self::truncate($res['body'], 300) ?: '无返回内容')
+                );
             }
-        }
-        if (!is_string($content) || trim($content) === '') {
-            throw new \RuntimeException('模型返回内容为空：可尝试提高 AI_MAX_TOKENS，或改用 AI_PROVIDER=ollama 并关闭 thinking');
+
+            $data = json_decode($res['body'], true);
+            $message = $data['choices'][0]['message'] ?? [];
+            $content = $message['content'] ?? null;
+            if (is_string($content) && trim($content) !== '') {
+                return trim($content);
+            }
+
+            $reasoning = $message['reasoning'] ?? ($message['reasoning_content'] ?? '');
+            $reasoningLen = is_string($reasoning) ? mb_strlen(trim($reasoning)) : 0;
         }
 
-        return $content;
+        throw new \RuntimeException(
+            ($reasoningLen > 0
+                ? '模型只写了 ' . $reasoningLen . ' 字的思考过程，正文被思考预算挤空'
+                : '模型返回内容为空')
+            . '：已依次试过 max_tokens=' . implode('/', $budgets) . ' 仍没拿到正文。'
+            . '请调大 AI_MAX_TOKENS，或改用 AI_PROVIDER=ollama（那条路径会显式关掉 thinking）。'
+        );
     }
 
     /** Ollama 原生接口：POST {base}/api/chat，显式 think=false 避免正文被思考挤空 */
