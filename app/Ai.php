@@ -20,6 +20,27 @@ final class Ai
         return rtrim(env_value('AI_BASE_URL', 'https://api.openai.com/v1'), '/');
     }
 
+    /** openai = 走 /chat/completions；ollama = 走原生 /api/chat（可关 thinking） */
+    public static function provider(): string
+    {
+        return strtolower(env_value('AI_PROVIDER', 'openai'));
+    }
+
+    public static function maxTokens(): int
+    {
+        $value = (int) env_value('AI_MAX_TOKENS', '2048');
+        return $value > 0 ? $value : 2048;
+    }
+
+    /** Ollama 原生接口根地址，容错去掉误写的 /v1 后缀 */
+    private static function ollamaBase(): string
+    {
+        $base = rtrim(env_value('AI_BASE_URL', 'http://127.0.0.1:11434'), '/');
+        return (string) preg_replace('#/v1$#', '', $base);
+    }
+
+    private const SYSTEM_PROMPT = '你是「AI 任务流程助手」中的 SCR 作业助手。严格按要求的输出格式产出内容；不要编造上游产物中不存在的事实；不确定的地方标注「要確認」。使用 markdown。';
+
     /** 把 {{占位符}} 替换为实际值；找不到的保留原样 */
     public static function substitute(string $text, array $values): string
     {
@@ -125,29 +146,30 @@ final class Ai
             return ['content' => self::buildMockArtifact($detail, $skill), 'mode' => 'mock'];
         }
 
-        $payload = [
-            'model' => self::modelName(),
-            'temperature' => 0.3,
-            'messages' => [
-                [
-                    'role' => 'system',
-                    'content' => '你是「AI 任务流程助手」中的 SCR 作业助手。严格按要求的输出格式产出内容；不要编造上游产物中不存在的事实；不确定的地方标注「要確認」。使用 markdown。',
-                ],
-                ['role' => 'user', 'content' => self::buildLivePrompt($detail, $skill)],
-            ],
-        ];
+        $content = self::provider() === 'ollama'
+            ? self::generateViaOllama($detail, $skill)
+            : self::generateViaOpenAi($detail, $skill);
 
-        $ch = curl_init(self::baseUrl() . '/chat/completions');
+        return ['content' => $content, 'mode' => 'live'];
+    }
+
+    /**
+     * 发一个 JSON POST，返回 HTTP 状态码和响应体。
+     * @return array{status: int, body: string}
+     */
+    private static function postJson(string $url, array $payload, int $connectTimeout, int $timeout): array
+    {
+        $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_CONNECTTIMEOUT => 20,
-            CURLOPT_TIMEOUT => 90,
+            CURLOPT_CONNECTTIMEOUT => $connectTimeout,
+            CURLOPT_TIMEOUT => $timeout,
             CURLOPT_HTTPHEADER => [
                 'Content-Type: application/json',
-                'Authorization: Bearer ' . env_value('AI_API_KEY', ''),
+                'Authorization: Bearer ' . env_value('AI_API_KEY', 'ollama'),
             ],
-            CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
+            CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         ]);
 
         $body = curl_exec($ch);
@@ -159,17 +181,83 @@ final class Ai
         $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
 
-        if ($status < 200 || $status >= 300) {
-            throw new \RuntimeException('模型调用失败（HTTP ' . $status . '）：' . (self::truncate((string) $body, 300) ?: '无返回内容'));
+        return ['status' => $status, 'body' => (string) $body];
+    }
+
+    /** OpenAI 兼容接口：POST {base}/chat/completions */
+    private static function generateViaOpenAi(array $detail, array $skill): string
+    {
+        $payload = [
+            'model' => self::modelName(),
+            'temperature' => 0.3,
+            'max_tokens' => self::maxTokens(),
+            'messages' => [
+                ['role' => 'system', 'content' => self::SYSTEM_PROMPT],
+                ['role' => 'user', 'content' => self::buildLivePrompt($detail, $skill)],
+            ],
+        ];
+
+        $res = self::postJson(self::baseUrl() . '/chat/completions', $payload, 20, 90);
+        if ($res['status'] < 200 || $res['status'] >= 300) {
+            throw new \RuntimeException(
+                '模型调用失败（HTTP ' . $res['status'] . '）：' . (self::truncate($res['body'], 300) ?: '无返回内容')
+            );
         }
 
-        $data = json_decode((string) $body, true);
-        $content = $data['choices'][0]['message']['content'] ?? null;
+        $data = json_decode($res['body'], true);
+        $message = $data['choices'][0]['message'] ?? [];
+        $content = $message['content'] ?? null;
+
+        // 推理类模型（如 qwen3）可能把正文全放进 reasoning，这里兜底取用
         if (!is_string($content) || trim($content) === '') {
-            throw new \RuntimeException('模型返回内容为空');
+            $fallback = $message['reasoning'] ?? ($message['reasoning_content'] ?? null);
+            if (is_string($fallback) && trim($fallback) !== '') {
+                $content = trim($fallback);
+            }
+        }
+        if (!is_string($content) || trim($content) === '') {
+            throw new \RuntimeException('模型返回内容为空：可尝试提高 AI_MAX_TOKENS，或改用 AI_PROVIDER=ollama 并关闭 thinking');
         }
 
-        return ['content' => $content, 'mode' => 'live'];
+        return $content;
+    }
+
+    /** Ollama 原生接口：POST {base}/api/chat，显式 think=false 避免正文被思考挤空 */
+    private static function generateViaOllama(array $detail, array $skill): string
+    {
+        $payload = [
+            'model' => self::modelName(),
+            'stream' => false,
+            'think' => false,
+            'options' => [
+                'temperature' => 0.3,
+                'num_predict' => self::maxTokens(),
+            ],
+            'messages' => [
+                ['role' => 'system', 'content' => self::SYSTEM_PROMPT],
+                ['role' => 'user', 'content' => self::buildLivePrompt($detail, $skill)],
+            ],
+        ];
+
+        $res = self::postJson(self::ollamaBase() . '/api/chat', $payload, 10, 180);
+        if ($res['status'] < 200 || $res['status'] >= 300) {
+            throw new \RuntimeException(
+                '模型调用失败（HTTP ' . $res['status'] . '）：' . (self::truncate($res['body'], 300) ?: '无返回内容')
+            );
+        }
+
+        $data = json_decode($res['body'], true);
+        $content = $data['message']['content'] ?? null;
+        if (!is_string($content) || trim($content) === '') {
+            $thinking = (string) ($data['message']['thinking'] ?? '');
+            throw new \RuntimeException(
+                '模型返回内容为空' . ($thinking !== ''
+                    ? '（思考链 ' . mb_strlen($thinking) . ' 字，正文为空，说明该模型未接受 think=false 或 num_predict 太小）'
+                    : '')
+            );
+        }
+
+        return $content;
     }
 
     private static function buildMockArtifact(array $detail, array $skill): string

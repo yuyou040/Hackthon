@@ -36,13 +36,30 @@ php -c php.ini -S 127.0.0.1:8090 -t public public\router.php
 
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
-| `AI_API_KEY` | 否 | OpenAI 兼容接口的 key。**留空即进入 mock 模式** |
-| `AI_BASE_URL` | 否 | 兼容接口 base URL，默认 `https://api.openai.com/v1`（请求 `{base}/chat/completions`） |
+| `AI_PROVIDER` | 否 | `openai`（默认）走 `{base}/chat/completions`；`ollama` 走原生 `{base}/api/chat` 并显式 `think:false` |
+| `AI_API_KEY` | 否 | 接口 key。**留空即进入 mock 模式**；用 Ollama 时填任意非空值 |
+| `AI_BASE_URL` | 否 | 接口地址。openai 默认 `https://api.openai.com/v1`；ollama 填 `http://host:11434`（误写 `/v1` 也能识别） |
 | `AI_MODEL` | 否 | 模型名，默认 `gpt-4o-mini` |
+| `AI_MAX_TOKENS` | 否 | 单次生成 token 上限，默认 `2048` |
 | `DATABASE_PATH` | 否 | SQLite 文件路径，默认 `data/app.db` |
 
 - 未配置 `AI_API_KEY` 时页面右上角显示「Mock 模式」，点「运行 skill」生成本地占位产物，编辑 / 保存 / 提交 / 人工通过 / 阶段推进全流程都能点通。
 - 配置 key 后同一按钮调用真实模型；调用失败会把错误放进页首提示条，不影响手工编辑产物。
+
+### 接入 Ollama（本地 / 局域网）
+
+```bat
+:: .env.local
+AI_PROVIDER=ollama
+AI_BASE_URL=http://192.168.0.101:11434
+AI_API_KEY=ollama
+AI_MODEL=qwen3:8b
+AI_MAX_TOKENS=2048
+```
+
+`AI_PROVIDER=ollama` 时改用 Ollama 原生 `/api/chat` 并带 `think:false`。这不是多此一举：qwen3 这类思考模型走 OpenAI 兼容层时，思考过程和正文共用同一份 token 预算，预算不够时 `content` 会整段为空、内容全落在 `reasoning` 字段里，直接接 `/chat/completions` 就会报「模型返回内容为空」。关掉思考后同一个问题从 6.9s 降到 0.4s。
+
+实测（`qwen3:8b` @ 192.168.0.101:11434）：CT 用例设计 skill 生成 2435 字，耗时 23.5s。
 
 ## 配色与 Fluent 的对齐方式
 
