@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 use App\Queries;
+use App\Tasks;
 use App\Workflow;
 
 require dirname(__DIR__) . '/app/bootstrap.php';
@@ -184,13 +185,49 @@ if ($method === 'POST' && preg_match('#^/jobs/(\d+)/nodes/(\d+)/skills/(\d+)/(sa
         );
     }
 
+    // 「运行 skill」只入队，真正的模型调用交给独立 CLI 进程，页面立刻返回
+    $wantsJson = ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch';
+
     try {
-        $result = Workflow::runSkill($nodeId, $skillId);
-        flash_set('success', $result['mode'] === 'live' ? '已用真实模型生成初稿。' : '已生成 mock 初稿。');
+        $taskId = Workflow::enqueueSkill($nodeId, $skillId);
     } catch (\Throwable $error) {
+        if ($wantsJson) {
+            http_response_code(422);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => false, 'error' => $error->getMessage()], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
         flash_set('error', $error->getMessage());
+        redirect($back . '#skill-' . $skillId);
     }
-    redirect($back);
+
+    if ($wantsJson) {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => true, 'taskId' => $taskId], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    flash_set('success', '已提交后台生成，完成后页面会自动刷新。');
+    redirect($back . '#skill-' . $skillId);
+}
+
+// 前端轮询：读最近一次后台任务的状态
+if ($method === 'GET' && preg_match('#^/jobs/(\d+)/nodes/(\d+)/skills/(\d+)/run-status$#', $path, $m) === 1) {
+    Tasks::reap();
+    $latest = Tasks::latest(int_param($m[2]), int_param($m[3]));
+
+    header('Content-Type: application/json; charset=utf-8');
+    if ($latest === null) {
+        echo json_encode(['status' => 'none'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    echo json_encode([
+        'status' => $latest['status'],
+        'taskId' => (int) $latest['id'],
+        'chars' => (int) $latest['chars'],
+        'error' => $latest['error'],
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
 }
 
 if ($method === 'POST' && preg_match('#^/jobs/(\d+)/nodes/(\d+)/submit$#', $path, $m) === 1) {

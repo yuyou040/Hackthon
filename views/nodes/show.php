@@ -114,7 +114,7 @@ $artifactClass = static fn (?string $status): string => match ($status) {
 
     <?php foreach ($skills as $index => $skill): ?>
       <?php $skillAction = $nodeBase . '/skills/' . (int) $skill['id']; ?>
-      <div class="skill-card">
+      <div class="skill-card" id="skill-<?= (int) $skill['id'] ?>">
         <div class="skill-card__head">
           <span class="skill-card__index">SKILL <?= $index + 1 ?></span>
           <span class="skill-card__name"><?= e($skill['name']) ?></span>
@@ -138,7 +138,14 @@ $artifactClass = static fn (?string $status): string => match ($status) {
           <?php endif; ?>
         </div>
 
-        <form method="post" action="<?= e($skillAction) ?>/save">
+        <?php if (trim((string) $skill['content']) === '' && !$readOnly): ?>
+          <p class="skill-card__hint">点下面的「运行 skill」，模型生成的内容会直接写进这个框；也可以自己写。</p>
+        <?php endif; ?>
+
+        <form method="post" action="<?= e($skillAction) ?>/save"
+              data-run-url="<?= e($skillAction) ?>/run"
+              data-run-status="<?= e($skillAction) ?>/run-status"
+              data-skill-id="<?= (int) $skill['id'] ?>">
           <textarea name="content" rows="14" <?= $readOnly ? 'readonly' : '' ?>
                     placeholder="点击「运行 skill」生成初版，或直接在这里编写 / 修改产物。"><?= e($skill['content']) ?></textarea>
           <div class="skill-card__toolbar" style="margin-top:10px">
@@ -212,16 +219,133 @@ $artifactClass = static fn (?string $status): string => match ($status) {
   </div>
 </div>
 
+<?php if (!$readOnly && $skills !== []): ?>
+  <div class="run-overlay" id="run-overlay" hidden>
+    <div class="run-overlay__box">
+      <span class="spinner" aria-hidden="true"></span>
+      <div class="stack" style="gap:2px">
+        <strong>正在生成：<span data-run-label>产物</span></strong>
+        <span class="muted" data-run-note>已提交后台生成，正在等模型返回…</span>
+      </div>
+    </div>
+  </div>
+<?php endif; ?>
+
 <script>
-  document.addEventListener('input', function (event) {
-    var target = event.target;
-    if (!(target instanceof HTMLTextAreaElement) || target.name !== 'content') {
-      return;
+  (function () {
+    var overlay = document.getElementById('run-overlay');
+    var label = overlay && overlay.querySelector('[data-run-label]');
+    var note = overlay && overlay.querySelector('[data-run-note]');
+    var box = overlay && overlay.querySelector('.run-overlay__box');
+    var timer = null;
+
+    function showOverlay(title, message) {
+      if (!overlay) {
+        return;
+      }
+      if (label) { label.textContent = title; }
+      if (note) { note.textContent = message; }
+      if (box) { box.classList.remove('run-overlay__box--error'); }
+      overlay.hidden = false;
     }
-    var card = target.closest('.skill-card');
-    var counter = card && card.querySelector('.skill-card__count');
-    if (counter) {
-      counter.textContent = target.value.length + ' 字';
+
+    function stopPolling() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
     }
-  });
+
+    function fail(message) {
+      stopPolling();
+      if (!overlay) {
+        window.alert(message);
+        return;
+      }
+      if (label) { label.textContent = '生成失败'; }
+      if (note) { note.textContent = message; }
+      if (box) { box.classList.add('run-overlay__box--error'); }
+    }
+
+    document.addEventListener('input', function (event) {
+      var target = event.target;
+      if (!(target instanceof HTMLTextAreaElement) || target.name !== 'content') {
+        return;
+      }
+      var card = target.closest('.skill-card');
+      var counter = card && card.querySelector('.skill-card__count');
+      if (counter) {
+        counter.textContent = target.value.length + ' 字';
+      }
+    });
+
+    function startPolling(form) {
+      var statusUrl = form.getAttribute('data-run-status');
+      var skillId = form.getAttribute('data-skill-id');
+      var tries = 0;
+
+      timer = setInterval(function () {
+        tries += 1;
+        if (tries > 240) {
+          fail('等太久还没结果，刷新页面看实际状态，或再点一次重试。');
+          return;
+        }
+
+        fetch(statusUrl, { credentials: 'same-origin' })
+          .then(function (response) { return response.json(); })
+          .then(function (state) {
+            if (state.status === 'done') {
+              stopPolling();
+              if (note) { note.textContent = '已完成（' + state.chars + ' 字），正在刷新…'; }
+              var hash = '#skill-' + skillId;
+              if (window.location.hash !== hash) { window.location.hash = hash; }
+              window.location.reload();
+            } else if (state.status === 'failed') {
+              fail(state.error || '模型没有返回内容。');
+            }
+          })
+          .catch(function () { /* 单次轮询失败不打断，下一轮再试 */ });
+      }, 1200);
+    }
+
+    // 点「运行 skill」只提交一个排队请求，页面立刻回来，然后轮询后台进度
+    document.addEventListener('submit', function (event) {
+      var form = event.target;
+      var submitter = event.submitter;
+      if (!(form instanceof HTMLFormElement) || !submitter) {
+        return;
+      }
+
+      var runUrl = form.getAttribute('data-run-url');
+      if (!runUrl || submitter.formAction !== new URL(runUrl, window.location.href).href) {
+        return;
+      }
+      event.preventDefault();
+      stopPolling();
+
+      Array.prototype.forEach.call(form.querySelectorAll('button'), function (button) {
+        button.disabled = true;
+      });
+      submitter.textContent = '排队中…';
+
+      var card = form.closest('.skill-card');
+      var name = card && card.querySelector('.skill-card__name');
+      showOverlay(name ? name.textContent.trim() : '产物', '已提交后台生成，正在等模型返回…');
+
+      fetch(runUrl, {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'fetch' },
+        credentials: 'same-origin'
+      }).then(function (response) {
+        return response.json();
+      }).then(function (data) {
+        if (!data.ok) {
+          throw new Error(data.error || '提交失败');
+        }
+        startPolling(form);
+      }).catch(function (error) {
+        fail(error.message || '提交失败');
+      });
+    });
+  })();
 </script>

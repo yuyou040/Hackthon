@@ -129,13 +129,23 @@ node -e "const fs=require('fs'),R=require('@fluentui/react-components'),L=R.team
 | POST | `/jobs/{id}/stages/{stageId}/nodes` | 新增节点（插入 / 追加，带 skill 勾选） |
 | POST | `/jobs/{id}/nodes/{nodeId}/delete` | 删除节点 |
 | POST | `/jobs/{id}/nodes/{nodeId}/skills/{skillId}/save` | 保存产物草稿 |
-| POST | `/jobs/{id}/nodes/{nodeId}/skills/{skillId}/run` | 运行 skill 生成产物 |
+| POST | `/jobs/{id}/nodes/{nodeId}/skills/{skillId}/run` | 入队一次生成任务（带 `X-Requested-With: fetch` 时返回 JSON） |
+| GET | `/jobs/{id}/nodes/{nodeId}/skills/{skillId}/run-status` | 轮询最近一次生成任务的状态（JSON） |
 | POST | `/jobs/{id}/nodes/{nodeId}/submit` | 提交人工确认 |
 | POST | `/jobs/{id}/nodes/{nodeId}/approve` | 人工通过并推进 |
 | POST | `/jobs/{id}/nodes/{nodeId}/reject` | 驳回修改 |
 | GET | `/theme/{light|dark}?back=` | 切换主题 |
 
 所有写操作都是「POST → 303 重定向 → GET 展示」，提示信息走 session flash。
+
+### 为什么「运行 skill」是异步的
+
+`php -S` 是单进程：一个请求在等模型时，整站都会冻住几十秒。所以点「运行 skill」只做两件事——往 `ai_tasks` 插一行 `pending`，再用 `proc_open` 拉起一个独立的 PHP CLI 进程（`scripts/run-task.php`）去调模型。请求本身几百毫秒就返回，页面靠 `run-status` 轮询进度，完成后自动刷新并跳到对应卡片。
+
+- 提交实测 426 ms 返回；生成期间访问首页 53 ms、其它节点页 15 ms，不再阻塞。
+- 同一节点 + skill 只会有一条未完成任务，重复点击复用同一条，不会重复烧 token。
+- `running` 超过 10 分钟没有回写会被 `Tasks::reap()` 标记为失败，可以重试。
+- 进程日志在 `data/tasks.log`（已 gitignore）。
 
 ## 业务规则落地方式
 
@@ -162,7 +172,8 @@ app/
   Seed.php               六阶段 / skill / 节点模板 / 示例 SCR
   Repo.php               阶段实例化、作业状态重算
   Queries.php            列表、详情、节点工作区查询
-  Workflow.php           新建 / 增删节点与阶段 / 产物生成与保存 / 确认推进
+  Workflow.php           新建 / 增删节点与阶段 / 产物生成与保存 / 确认推进 / 后台任务执行
+  Tasks.php              生成任务队列：入队、领任务、回写状态、拉起独立 CLI 进程
   Ai.php                 OpenAI 兼容适配 + mock 模式
 views/
   layout.php             全局壳（头部、主题切换、flash）
@@ -172,6 +183,7 @@ views/
   partials/node-form.php 新增节点表单
 data/app.db              SQLite（首次访问自动创建）
 scripts/reset-db.php     重置数据库
+scripts/run-task.php     后台生成任务的 CLI 入口（由 Tasks 拉起）
 ```
 
 ## 重置数据库
@@ -194,4 +206,6 @@ php -c php.ini scripts/reset-db.php
 
 - 阶段模板与 skill 仍由种子数据提供，没有可视化模板管理界面。
 - 单用户本地场景，无账号 / 权限 / CSRF 令牌；作业删除未开放。
-- 模型调用为非流式，超时 90 秒。
+- 模型调用为非流式；生成走后台 CLI 进程，web 请求不再等待，但单个任务仍是同步调用、没有流式输出。
+- 后台进程是「拉起即走」，没有守护与重试；进程被系统杀掉时靠 `Tasks::reap()` 的 10 分钟超时兜底。
+- 上 nginx / IIS 时 `proc_open` 需要 PHP 有执行外部程序的权限（`disable_functions` 里不能含 `proc_open`）。

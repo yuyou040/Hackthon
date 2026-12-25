@@ -294,6 +294,40 @@ final class Workflow
         return $generated;
     }
 
+    /** 入队一个后台生成任务，返回任务 id；页面立刻就能返回 */
+    public static function enqueueSkill(int $nodeId, int $skillId): int
+    {
+        $row = self::loadNodeStage($nodeId);
+        self::assertStageEditable($row['stage_status']);
+
+        $bound = Database::pdo()->prepare('SELECT 1 FROM node_skills WHERE node_id = ? AND skill_id = ?');
+        $bound->execute([$nodeId, $skillId]);
+        if ($bound->fetchColumn() === false) {
+            throw new \RuntimeException('该 skill 未绑定到此节点');
+        }
+
+        return Tasks::enqueue($nodeId, $skillId);
+    }
+
+    /** CLI 侧执行后台任务：领任务 → 生成 → 落库 → 回写状态 */
+    public static function runTask(int $taskId): void
+    {
+        $task = Tasks::find($taskId);
+        if ($task === null || $task['status'] !== Tasks::PENDING) {
+            return;
+        }
+        if (Tasks::claim($taskId) === null) {
+            return;
+        }
+
+        try {
+            $generated = self::runSkill((int) $task['node_id'], (int) $task['skill_id']);
+            Tasks::finish($taskId, mb_strlen($generated['content']));
+        } catch (\Throwable $error) {
+            Tasks::fail($taskId, $error->getMessage());
+        }
+    }
+
     public static function submitNode(int $nodeId): void
     {
         $pdo = Database::pdo();

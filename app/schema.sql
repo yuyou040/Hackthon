@@ -88,3 +88,18 @@ CREATE TABLE IF NOT EXISTS artifacts (
 CREATE INDEX IF NOT EXISTS idx_stages_job ON job_stages(job_id, seq);
 CREATE INDEX IF NOT EXISTS idx_nodes_stage ON nodes(stage_id, seq);
 CREATE INDEX IF NOT EXISTS idx_artifacts_node ON artifacts(node_id);
+
+-- 后台生成任务队列：点「运行 skill」只入队，真正的模型调用交给独立 CLI 进程，
+-- 这样 php -S 不会在等模型时把整站冻住。
+CREATE TABLE IF NOT EXISTS ai_tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  node_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+  skill_id INTEGER NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'pending',
+  chars INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_tasks_lookup ON ai_tasks(node_id, skill_id, id DESC);
