@@ -113,8 +113,13 @@ $artifactClass = static fn (?string $status): string => match ($status) {
     <?php endif; ?>
 
     <?php foreach ($skills as $index => $skill): ?>
-      <?php $skillAction = $nodeBase . '/skills/' . (int) $skill['id']; ?>
-      <div class="skill-card" id="skill-<?= (int) $skill['id'] ?>">
+      <?php
+        $skillAction = $nodeBase . '/skills/' . (int) $skill['id'];
+        $task = \App\Tasks::latest((int) $node['id'], (int) $skill['id']);
+        $busy = !$readOnly && $task !== null && in_array($task['status'], ['pending', 'running'], true);
+      ?>
+      <div class="skill-card" id="skill-<?= (int) $skill['id'] ?>"
+           data-skill-card data-produces="<?= e($skill['produces']) ?>">
         <div class="skill-card__head">
           <span class="skill-card__index">SKILL <?= $index + 1 ?></span>
           <span class="skill-card__name"><?= e($skill['name']) ?></span>
@@ -142,10 +147,38 @@ $artifactClass = static fn (?string $status): string => match ($status) {
           <p class="skill-card__hint">点下面的「运行 skill」，模型生成的内容会直接写进这个框；也可以自己写。</p>
         <?php endif; ?>
 
+        <div class="gen-panel" data-gen-panel <?= $busy ? '' : 'hidden' ?>>
+          <div class="gen-panel__row">
+            <span class="gen-panel__title"><?= e($skill['produces']) ?> 正在生成中…</span>
+            <span class="gen-panel__percent" data-gen-percent>0%</span>
+          </div>
+          <div class="gen-panel__track"><span class="gen-panel__fill" data-gen-fill></span></div>
+          <span class="gen-panel__stage" data-gen-stage>正在读取上游产物…</span>
+        </div>
+
+        <div class="result-card" data-result-card hidden>
+          <div class="result-card__head">
+            <span class="result-card__mark">✓</span>
+            <div class="stack" style="gap:2px">
+              <strong data-result-title><?= e($skill['produces']) ?> 已生成</strong>
+              <span class="muted" data-result-meta></span>
+            </div>
+          </div>
+          <p class="result-card__body">
+            产物已写入下面的编辑框（<?= e($skill['produces']) ?>）。请确认内容无误后再保存草稿或提交人工确认。
+          </p>
+          <div class="row">
+            <button type="button" class="button button--primary button--sm" data-result-open>查看并编辑</button>
+            <button type="button" class="button button--sm" data-result-redo>重新生成</button>
+          </div>
+        </div>
+
         <form method="post" action="<?= e($skillAction) ?>/save"
+              data-skill-form
               data-run-url="<?= e($skillAction) ?>/run"
               data-run-status="<?= e($skillAction) ?>/run-status"
-              data-skill-id="<?= (int) $skill['id'] ?>">
+              data-skill-id="<?= (int) $skill['id'] ?>"
+              <?= $busy ? 'hidden' : '' ?>>
           <textarea name="content" rows="14" <?= $readOnly ? 'readonly' : '' ?>
                     placeholder="点击「运行 skill」生成初版，或直接在这里编写 / 修改产物。"><?= e($skill['content']) ?></textarea>
           <div class="skill-card__toolbar" style="margin-top:10px">
@@ -219,133 +252,267 @@ $artifactClass = static fn (?string $status): string => match ($status) {
   </div>
 </div>
 
-<?php if (!$readOnly && $skills !== []): ?>
-  <div class="run-overlay" id="run-overlay" hidden>
-    <div class="run-overlay__box">
-      <span class="spinner" aria-hidden="true"></span>
-      <div class="stack" style="gap:2px">
-        <strong>正在生成：<span data-run-label>产物</span></strong>
-        <span class="muted" data-run-note>已提交后台生成，正在等模型返回…</span>
-      </div>
-    </div>
-  </div>
-<?php endif; ?>
+<?php /* 等待态和结果都放在卡片内部，不再用模态遮罩 */ ?>
 
 <script>
   (function () {
-    var overlay = document.getElementById('run-overlay');
-    var label = overlay && overlay.querySelector('[data-run-label]');
-    var note = overlay && overlay.querySelector('[data-run-note]');
-    var box = overlay && overlay.querySelector('.run-overlay__box');
-    var timer = null;
+    var TICK = 150;
+    var STAGES = [
+      [0, '正在读取上游产物…'],
+      [16, '正在梳理依赖与模板…'],
+      [34, '正在调用模型生成正文…'],
+      [58, '正在整理章节结构…'],
+      [74, '正在校对格式与术语…'],
+      [84, '还在生成，马上就好…']
+    ];
 
-    function showOverlay(title, message) {
-      if (!overlay) {
-        return;
-      }
-      if (label) { label.textContent = title; }
-      if (note) { note.textContent = message; }
-      if (box) { box.classList.remove('run-overlay__box--error'); }
-      overlay.hidden = false;
+    function stageText(progress) {
+      var text = STAGES[0][1];
+      STAGES.forEach(function (pair) {
+        if (progress >= pair[0]) { text = pair[1]; }
+      });
+      return text;
     }
 
-    function stopPolling() {
-      if (timer) {
-        clearInterval(timer);
-        timer = null;
+    // 生成完成后，右侧门禁（提交 / 通过按钮）要跟着解除禁用
+    function refreshGate() {
+      var panel = document.querySelector('.confirm-panel');
+      if (!panel) { return; }
+
+      var texts = document.querySelectorAll('[data-skill-form] textarea[name="content"]');
+      if (!texts.length) { return; }
+
+      var ready = true;
+      Array.prototype.forEach.call(texts, function (item) {
+        if (!item.value.trim()) { ready = false; }
+      });
+
+      var statusBadge = panel.querySelector('.badge');
+      var nodeStatus = statusBadge ? statusBadge.textContent.trim() : '';
+
+      var message = panel.querySelector('.message');
+      if (message) {
+        message.className = 'message message--' + (ready ? 'success' : 'warn');
+        message.textContent = ready
+          ? '产物已就绪（' + texts.length + ' 个 skill）'
+          : '还有 skill 产物为空，暂不能提交或通过';
       }
+
+      Array.prototype.forEach.call(panel.querySelectorAll('button[type="submit"]'), function (button) {
+        var text = button.textContent;
+        if (text.indexOf('提交人工确认') >= 0) {
+          button.disabled = !ready || nodeStatus === '待确认' || nodeStatus === '完成';
+        } else if (text.indexOf('人工通过') >= 0) {
+          button.disabled = !ready || nodeStatus === '完成';
+        }
+      });
     }
 
-    function fail(message) {
-      stopPolling();
-      if (!overlay) {
-        window.alert(message);
-        return;
+    function initCard(card) {
+      var form = card.querySelector('[data-skill-form]');
+      if (!form) { return; }
+
+      var panel = card.querySelector('[data-gen-panel]');
+      var result = card.querySelector('[data-result-card]');
+      var fill = card.querySelector('[data-gen-fill]');
+      var percent = card.querySelector('[data-gen-percent]');
+      var stageEl = card.querySelector('[data-gen-stage]');
+      var runUrl = form.getAttribute('data-run-url');
+      var statusUrl = form.getAttribute('data-run-status');
+      var produces = card.getAttribute('data-produces') || '产物';
+
+      var progress = 0;
+      var animTimer = null;
+      var pollTimer = null;
+      var startedAt = 0;
+
+      function paint() {
+        fill.style.width = progress.toFixed(1) + '%';
+        percent.textContent = Math.round(progress) + '%';
+        stageEl.textContent = stageText(progress);
       }
-      if (label) { label.textContent = '生成失败'; }
-      if (note) { note.textContent = message; }
-      if (box) { box.classList.add('run-overlay__box--error'); }
+
+      function stopProgress() {
+        if (animTimer) { clearInterval(animTimer); animTimer = null; }
+      }
+
+      function stopPolling() {
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      }
+
+      // 假进度：先快后慢、封顶 84%，真结果回来才补到 100，
+      // 这样不会出现「一直 0% 干等」也不会「一瞬间跳完」
+      function startProgress() {
+        progress = 0;
+        startedAt = Date.now();
+        paint();
+        stopProgress();
+        animTimer = setInterval(function () {
+          // 先快后慢、封顶 84%：大约 3 秒 ~14%、15 秒 ~50%、30 秒 ~75%，
+          // 真结果回来才补到 100%，避免「干等半天」或「一瞬间跳完」
+          progress += (85 - progress) * 0.008 + 0.04;
+          if (progress > 84) { progress = 84 + Math.random(); }
+          paint();
+        }, TICK);
+      }
+
+      function beginRun() {
+        stopPolling();
+        result.hidden = true;
+        form.hidden = true;
+        panel.hidden = false;
+        panel.classList.remove('gen-panel--error');
+        startProgress();
+        poll();
+      }
+
+      function enterDone(state) {
+        stopProgress();
+        stopPolling();
+        progress = 100;
+        fill.style.width = '100%';
+        percent.textContent = '100%';
+        stageEl.textContent = '已完成';
+
+        var textarea = form.querySelector('textarea[name="content"]');
+        if (textarea && typeof state.content === 'string') {
+          textarea.value = state.content;
+        }
+        var counter = card.querySelector('.skill-card__count');
+        if (counter && textarea) {
+          counter.textContent = textarea.value.length + ' 字';
+        }
+
+        var badge = card.querySelector('.skill-card__head .badge');
+        if (badge) {
+          badge.className = 'badge badge--brand';
+          badge.textContent = '草稿';
+        }
+
+        window.setTimeout(function () {
+          panel.hidden = true;
+          showResult(state);
+        }, 420);
+
+        refreshGate();
+      }
+
+      function showResult(state) {
+        var seconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+        var title = result.querySelector('[data-result-title]');
+        var meta = result.querySelector('[data-result-meta]');
+        if (title) { title.textContent = produces + ' 已生成'; }
+        if (meta) { meta.textContent = state.chars + ' 字 · 用时约 ' + seconds + ' 秒'; }
+        result.hidden = false;
+        if (result.scrollIntoView) {
+          result.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+      }
+
+      function enterError(message) {
+        stopProgress();
+        stopPolling();
+        panel.hidden = false;
+        panel.classList.add('gen-panel--error');
+        percent.textContent = '失败';
+        stageEl.textContent = message;
+        form.hidden = false;
+        Array.prototype.forEach.call(form.querySelectorAll('button'), function (button) {
+          button.disabled = false;
+        });
+        var runButton = form.querySelector('button[formaction$="/run"]');
+        if (runButton) { runButton.textContent = '运行 skill'; }
+      }
+
+      function poll() {
+        var tries = 0;
+        stopPolling();
+        pollTimer = setInterval(function () {
+          tries += 1;
+          if (tries > 400) {
+            enterError('等太久还没结果，刷新页面看看实际状态。');
+            return;
+          }
+          fetch(statusUrl, { credentials: 'same-origin' })
+            .then(function (response) { return response.json(); })
+            .then(function (state) {
+              if (state.status === 'done') {
+                enterDone(state);
+              } else if (state.status === 'failed') {
+                enterError(state.error || '模型没有返回内容。');
+              } else if (state.status === 'none') {
+                enterError('没找到这次生成任务，重新点一次试试。');
+              }
+            })
+            .catch(function () { /* 单次轮询失败不打断，下一轮再试 */ });
+        }, 1200);
+      }
+
+      function submitRun() {
+        fetch(runUrl, {
+          method: 'POST',
+          headers: { 'X-Requested-With': 'fetch' },
+          credentials: 'same-origin'
+        }).then(function (response) {
+          return response.json();
+        }).then(function (data) {
+          if (!data.ok) { throw new Error(data.error || '提交失败'); }
+        }).catch(function (error) {
+          enterError(error.message || '提交失败');
+        });
+      }
+
+      form.addEventListener('submit', function (event) {
+        var submitter = event.submitter;
+        if (!submitter) { return; }
+        if (submitter.formAction !== new URL(runUrl, window.location.href).href) { return; }
+
+        event.preventDefault();
+        Array.prototype.forEach.call(form.querySelectorAll('button'), function (button) {
+          button.disabled = true;
+        });
+        beginRun();
+        submitRun();
+      });
+
+      var openButton = result.querySelector('[data-result-open]');
+      if (openButton) {
+        openButton.addEventListener('click', function () {
+          result.hidden = true;
+          form.hidden = false;
+          Array.prototype.forEach.call(form.querySelectorAll('button'), function (button) {
+            button.disabled = false;
+          });
+          var runButton = form.querySelector('button[formaction$="/run"]');
+          if (runButton) { runButton.textContent = '运行 skill'; }
+          var textarea = form.querySelector('textarea[name="content"]');
+          if (textarea) { textarea.focus(); }
+        });
+      }
+
+      var redoButton = result.querySelector('[data-result-redo]');
+      if (redoButton) {
+        redoButton.addEventListener('click', function () {
+          beginRun();
+          submitRun();
+        });
+      }
+
+      // 刷新页面时后台还在跑：直接续上进度
+      if (!panel.hidden) {
+        startProgress();
+        poll();
+      }
     }
 
     document.addEventListener('input', function (event) {
       var target = event.target;
-      if (!(target instanceof HTMLTextAreaElement) || target.name !== 'content') {
-        return;
-      }
+      if (!(target instanceof HTMLTextAreaElement) || target.name !== 'content') { return; }
       var card = target.closest('.skill-card');
       var counter = card && card.querySelector('.skill-card__count');
-      if (counter) {
-        counter.textContent = target.value.length + ' 字';
-      }
+      if (counter) { counter.textContent = target.value.length + ' 字'; }
     });
 
-    function startPolling(form) {
-      var statusUrl = form.getAttribute('data-run-status');
-      var skillId = form.getAttribute('data-skill-id');
-      var tries = 0;
-
-      timer = setInterval(function () {
-        tries += 1;
-        if (tries > 240) {
-          fail('等太久还没结果，刷新页面看实际状态，或再点一次重试。');
-          return;
-        }
-
-        fetch(statusUrl, { credentials: 'same-origin' })
-          .then(function (response) { return response.json(); })
-          .then(function (state) {
-            if (state.status === 'done') {
-              stopPolling();
-              if (note) { note.textContent = '已完成（' + state.chars + ' 字），正在刷新…'; }
-              var hash = '#skill-' + skillId;
-              if (window.location.hash !== hash) { window.location.hash = hash; }
-              window.location.reload();
-            } else if (state.status === 'failed') {
-              fail(state.error || '模型没有返回内容。');
-            }
-          })
-          .catch(function () { /* 单次轮询失败不打断，下一轮再试 */ });
-      }, 1200);
-    }
-
-    // 点「运行 skill」只提交一个排队请求，页面立刻回来，然后轮询后台进度
-    document.addEventListener('submit', function (event) {
-      var form = event.target;
-      var submitter = event.submitter;
-      if (!(form instanceof HTMLFormElement) || !submitter) {
-        return;
-      }
-
-      var runUrl = form.getAttribute('data-run-url');
-      if (!runUrl || submitter.formAction !== new URL(runUrl, window.location.href).href) {
-        return;
-      }
-      event.preventDefault();
-      stopPolling();
-
-      Array.prototype.forEach.call(form.querySelectorAll('button'), function (button) {
-        button.disabled = true;
-      });
-      submitter.textContent = '排队中…';
-
-      var card = form.closest('.skill-card');
-      var name = card && card.querySelector('.skill-card__name');
-      showOverlay(name ? name.textContent.trim() : '产物', '已提交后台生成，正在等模型返回…');
-
-      fetch(runUrl, {
-        method: 'POST',
-        headers: { 'X-Requested-With': 'fetch' },
-        credentials: 'same-origin'
-      }).then(function (response) {
-        return response.json();
-      }).then(function (data) {
-        if (!data.ok) {
-          throw new Error(data.error || '提交失败');
-        }
-        startPolling(form);
-      }).catch(function (error) {
-        fail(error.message || '提交失败');
-      });
-    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-skill-card]'), initCard);
   })();
 </script>

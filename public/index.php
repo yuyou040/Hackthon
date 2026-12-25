@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+use App\Database;
 use App\Queries;
 use App\Tasks;
 use App\Workflow;
@@ -211,22 +212,40 @@ if ($method === 'POST' && preg_match('#^/jobs/(\d+)/nodes/(\d+)/skills/(\d+)/(sa
     redirect($back . '#skill-' . $skillId);
 }
 
-// 前端轮询：读最近一次后台任务的状态
+// 前端轮询：读最近一次后台任务的状态；已完成时顺手把产物正文带回去，页面不用刷新
 if ($method === 'GET' && preg_match('#^/jobs/(\d+)/nodes/(\d+)/skills/(\d+)/run-status$#', $path, $m) === 1) {
     Tasks::reap();
-    $latest = Tasks::latest(int_param($m[2]), int_param($m[3]));
+    $nodeId = int_param($m[2]);
+    $skillId = int_param($m[3]);
+    $latest = Tasks::latest($nodeId, $skillId);
 
     header('Content-Type: application/json; charset=utf-8');
     if ($latest === null) {
         echo json_encode(['status' => 'none'], JSON_UNESCAPED_UNICODE);
         exit;
     }
-    echo json_encode([
+
+    $payload = [
         'status' => $latest['status'],
         'taskId' => (int) $latest['id'],
         'chars' => (int) $latest['chars'],
         'error' => $latest['error'],
-    ], JSON_UNESCAPED_UNICODE);
+    ];
+
+    if ($latest['status'] === Tasks::DONE) {
+        $stmt = Database::pdo()->prepare(
+            'SELECT content, status, updated_at FROM artifacts WHERE node_id = ? AND skill_id = ?'
+        );
+        $stmt->execute([$nodeId, $skillId]);
+        $artifact = $stmt->fetch();
+        if ($artifact !== false) {
+            $payload['content'] = (string) $artifact['content'];
+            $payload['artifactStatus'] = (string) $artifact['status'];
+            $payload['updatedAt'] = format_timestamp((string) $artifact['updated_at']);
+        }
+    }
+
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE);
     exit;
 }
 

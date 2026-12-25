@@ -1058,7 +1058,7 @@ select:focus {
   box-shadow: inset 0 -1px 0 0 var(--brand);
 }
 
-/* ---------- 运行 skill 的等待态 ---------- */
+/* ---------- 生成中面板 / 结果卡片（都在卡片内联，不弹模态） ---------- */
 
 .skill-card__hint {
   margin: 0 0 8px;
@@ -1066,56 +1066,125 @@ select:focus {
   font-size: var(--fs-200);
 }
 
-.run-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding: 14vh 16px 0;
-  background: rgba(0, 0, 0, 0.3);
-}
-
-.run-overlay[hidden] {
+.skill-card [hidden] {
   display: none;
 }
 
-.run-overlay__box {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  max-width: 420px;
-  padding: 16px 20px;
-  background: var(--surface);
+.gen-panel {
+  margin-top: 10px;
+  padding: 14px 16px;
+  background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--fluent-shadow64);
 }
 
-.spinner {
+.gen-panel__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gen-panel__title {
+  font-size: var(--fs-300);
+  font-weight: var(--fw-semibold);
+}
+
+.gen-panel__percent {
+  font-family: var(--mono);
+  font-size: var(--fs-200);
+  color: var(--brand);
   flex: none;
-  width: 18px;
-  height: 18px;
-  border: 2px solid var(--border);
-  border-top-color: var(--brand);
+}
+
+.gen-panel__track {
+  margin: 10px 0 8px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--fluent-colorNeutralBackground6);
+  overflow: hidden;
+}
+
+.gen-panel__fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+  transition: width 250ms ease-out;
+}
+
+.gen-panel__stage {
+  display: block;
+  font-size: var(--fs-200);
+  color: var(--text-3);
+}
+
+.gen-panel--error {
+  border-color: var(--danger-border);
+  background: var(--danger-weak);
+}
+
+.gen-panel--error .gen-panel__percent {
+  color: var(--danger);
+}
+
+.gen-panel--error .gen-panel__fill {
+  background: var(--danger);
+}
+
+.result-card {
+  margin-top: 10px;
+  padding: 14px 16px;
+  background: var(--ok-weak);
+  border: 1px solid var(--ok-border);
+  border-radius: var(--radius-lg);
+  animation: result-in 260ms cubic-bezier(0.33, 0, 0.67, 1) both;
+}
+
+.result-card__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.result-card__mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  background: var(--ok);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: var(--fw-semibold);
+  line-height: 1;
 }
 
-.run-overlay__box--error .spinner {
-  border-top-color: var(--danger);
-  animation: none;
+.result-card__body {
+  margin: 8px 0 10px;
+  font-size: var(--fs-200);
+  color: var(--text-2);
 }
 
-@keyframes spin {
+@keyframes result-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
   to {
-    transform: rotate(360deg);
+    opacity: 1;
+    transform: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation-duration: 2.4s;
+  .gen-panel__fill {
+    transition: none;
+  }
+
+  .result-card {
+    animation: none;
   }
 }
