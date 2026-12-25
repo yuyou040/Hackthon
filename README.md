@@ -41,6 +41,10 @@ php -c php.ini -S 127.0.0.1:8090 -t public public\router.php
 | `AI_BASE_URL` | 否 | 接口地址。openai 默认 `https://api.openai.com/v1`；ollama 填 `http://host:11434`（误写 `/v1` 也能识别） |
 | `AI_MODEL` | 否 | 模型名，默认 `gpt-4o-mini` |
 | `AI_MAX_TOKENS` | 否 | 单次生成 token 上限，默认 `2048` |
+| `AI_MAX_CHARS` | 否 | 输出字数上限，默认 `0`（不限）。设了就同时收紧 `num_predict`，能明显缩短等待 |
+| `AI_TIMEOUT` | 否 | 单次调用超时秒数，默认 `300` |
+| `AI_KEEP_ALIVE` | 否 | 仅 Ollama：模型驻留时长，默认 `30m`，避免默认 5 分钟卸载后的冷启动 |
+| `AI_NUM_CTX` | 否 | 仅 Ollama：上下文窗口，默认 `8192`；小于 prompt 长度时 Ollama 会静默截断输入 |
 | `DATABASE_PATH` | 否 | SQLite 文件路径，默认 `data/app.db` |
 
 - 未配置 `AI_API_KEY` 时页面右上角显示「Mock 模式」，点「运行 skill」生成本地占位产物，编辑 / 保存 / 提交 / 人工通过 / 阶段推进全流程都能点通。
@@ -60,6 +64,17 @@ AI_MAX_TOKENS=2048
 `AI_PROVIDER=ollama` 时改用 Ollama 原生 `/api/chat` 并带 `think:false`。这不是多此一举：qwen3 这类思考模型走 OpenAI 兼容层时，思考过程和正文共用同一份 token 预算，预算不够时 `content` 会整段为空、内容全落在 `reasoning` 字段里，直接接 `/chat/completions` 就会报「模型返回内容为空」。关掉思考后同一个问题从 6.9s 降到 0.4s。
 
 实测（`qwen3:8b` @ 192.168.0.101:11434）：CT 用例设计 skill 生成 2435 字，耗时 23.5s。
+
+#### 这台机器的速度上限
+
+测下来瓶颈不在网络也不在并发——3 个并发短请求 2.1s 全部完成，不排队。真正的限制是**这台机器只有 57–68 tok/s**，而一次 CT 用例设计要吐 1500–1600 token，所以 25 秒左右是物理下限。
+
+| 跑法 | 耗时 | 输出 |
+| --- | --- | --- |
+| `num_predict=2048`、不限期 | 28.0s | 2447 字 |
+| 提示限长 1500 字 + `num_predict≈1200` | 8.5–13.7s | 930–2865 字 |
+
+注意 8B 模型对「控制在 1500 字以内」这种指令服从性一般，经常照样写 2800 字，实际是靠 `num_predict` 硬截断收敛的。想更短就把 `AI_MAX_CHARS` 继续往下调，代价是内容变薄。
 
 ## 配色与 Fluent 的对齐方式
 

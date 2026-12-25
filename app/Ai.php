@@ -39,6 +39,32 @@ final class Ai
         return (string) preg_replace('#/v1$#', '', $base);
     }
 
+    /** 输出字数上限；0 表示不限制（保持原版行为） */
+    private static function maxChars(): int
+    {
+        return max(0, (int) env_value('AI_MAX_CHARS', '0'));
+    }
+
+    /** 模型驻留时长，避免 5 分钟卸载后每次冷启动重载 */
+    private static function keepAlive(): string
+    {
+        $value = trim(env_value('AI_KEEP_ALIVE', '30m'));
+        return $value !== '' ? $value : '30m';
+    }
+
+    /** 上下文窗口；小于 prompt 时 Ollama 会静默截断输入 */
+    private static function contextSize(): int
+    {
+        $value = (int) env_value('AI_NUM_CTX', '8192');
+        return $value >= 2048 ? $value : 8192;
+    }
+
+    private static function timeout(): int
+    {
+        $value = (int) env_value('AI_TIMEOUT', '300');
+        return $value >= 30 ? $value : 300;
+    }
+
     private const SYSTEM_PROMPT = '你是「AI 任务流程助手」中的 SCR 作业助手。严格按要求的输出格式产出内容；不要编造上游产物中不存在的事实；不确定的地方标注「要確認」。使用 markdown。';
 
     /** 把 {{占位符}} 替换为实际值；找不到的保留原样 */
@@ -197,7 +223,7 @@ final class Ai
             ],
         ];
 
-        $res = self::postJson(self::baseUrl() . '/chat/completions', $payload, 20, 90);
+        $res = self::postJson(self::baseUrl() . '/chat/completions', $payload, 20, self::timeout());
         if ($res['status'] < 200 || $res['status'] >= 300) {
             throw new \RuntimeException(
                 '模型调用失败（HTTP ' . $res['status'] . '）：' . (self::truncate($res['body'], 300) ?: '无返回内容')
@@ -225,21 +251,31 @@ final class Ai
     /** Ollama 原生接口：POST {base}/api/chat，显式 think=false 避免正文被思考挤空 */
     private static function generateViaOllama(array $detail, array $skill): string
     {
+        $userPrompt = self::buildLivePrompt($detail, $skill);
+        $numPredict = self::maxTokens();
+        $maxChars = self::maxChars();
+        if ($maxChars > 0) {
+            $userPrompt .= "\n\n请把输出总长度控制在 " . $maxChars . " 字以内，优先保留关键结论和表格主要行，不要为凑长度扩写。";
+            $numPredict = min($numPredict, max(512, (int) round($maxChars * 0.8)));
+        }
+
         $payload = [
             'model' => self::modelName(),
             'stream' => false,
             'think' => false,
+            'keep_alive' => self::keepAlive(),
             'options' => [
                 'temperature' => 0.3,
-                'num_predict' => self::maxTokens(),
+                'num_predict' => $numPredict,
+                'num_ctx' => self::contextSize(),
             ],
             'messages' => [
                 ['role' => 'system', 'content' => self::SYSTEM_PROMPT],
-                ['role' => 'user', 'content' => self::buildLivePrompt($detail, $skill)],
+                ['role' => 'user', 'content' => $userPrompt],
             ],
         ];
 
-        $res = self::postJson(self::ollamaBase() . '/api/chat', $payload, 10, 180);
+        $res = self::postJson(self::ollamaBase() . '/api/chat', $payload, 10, self::timeout());
         if ($res['status'] < 200 || $res['status'] >= 300) {
             throw new \RuntimeException(
                 '模型调用失败（HTTP ' . $res['status'] . '）：' . (self::truncate($res['body'], 300) ?: '无返回内容')
