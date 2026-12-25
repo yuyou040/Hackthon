@@ -186,7 +186,7 @@ final class Ai
     private static function postJson(string $url, array $payload, int $connectTimeout, int $timeout): array
     {
         $ch = curl_init($url);
-        curl_setopt_array($ch, [
+        $options = [
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => $connectTimeout,
@@ -196,7 +196,13 @@ final class Ai
                 'Authorization: Bearer ' . env_value('AI_API_KEY', 'ollama'),
             ],
             CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-        ]);
+        ];
+        // PHP 的 curl 不读 Windows 系统证书库，项目内带一份 CA 包
+        $caFile = APP_ROOT . '/certs/cacert.pem';
+        if (is_file($caFile)) {
+            $options[CURLOPT_CAINFO] = $caFile;
+        }
+        curl_setopt_array($ch, $options);
 
         $body = curl_exec($ch);
         if ($body === false) {

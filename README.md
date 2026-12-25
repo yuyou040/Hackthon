@@ -76,6 +76,26 @@ AI_MAX_TOKENS=2048
 
 注意 8B 模型对「控制在 1500 字以内」这种指令服从性一般，经常照样写 2800 字，实际是靠 `num_predict` 硬截断收敛的。想更短就把 `AI_MAX_CHARS` 继续往下调，代价是内容变薄。
 
+### 接入千帆（ERNIE）
+
+千帆 ModelBuilder 提供 OpenAI 兼容接口，`AI_PROVIDER` 保持 `openai` 即可：
+
+```bat
+:: .env.local
+AI_PROVIDER=openai
+AI_BASE_URL=https://qianfan.baidubce.com/v2
+AI_API_KEY=bce-v3/ALTAK-你的key
+AI_MODEL=ernie-5.5-flash-preview
+AI_MAX_TOKENS=4096
+```
+
+两个坑：
+
+1. **`AI_MAX_TOKENS` 要给足。** ERNIE 5.5 Flash 的 reasoning 是常开的，返回值里除 `content` 还有 `reasoning_content`，思考 token 计入 `completion_tokens`。预算给小了，正文会被思考挤掉。
+2. **HTTPS 需要 CA 证书。** PHP 的 curl 不读 Windows 系统证书库，不配就报 `unable to get local issuer certificate`。项目自带 `certs/cacert.pem`（来自 curl.se），`Ai.php` 检测到该文件就自动挂 `CURLOPT_CAINFO`，不用改 `php.ini`。
+
+实测（`ernie-5.5-flash-preview`）：CT 用例设计 2953 字 / 15.8s，比局域网 `qwen3:8b` 的 2435 字 / 23.5s 更快且更完整。
+
 ## 配色与 Fluent 的对齐方式
 
 `public/assets/tokens.css` 不是手写的，是从原版依赖里直接导出的 Fluent token 表：
