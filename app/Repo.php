@@ -13,7 +13,7 @@ final class Repo
     }
 
     /**
-     * 按阶段模板为一笔作业实例化六个阶段及其节点、skill 绑定。
+     * 按阶段模板为一笔作业实例化各阶段及其节点、skill 绑定。
      * 返回第一个阶段的 id（调用方用作 current_stage_id）。
      */
     public static function instantiateStages(PDO $pdo, int $jobId): ?int

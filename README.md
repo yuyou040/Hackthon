@@ -24,7 +24,7 @@ serve.cmd 8091       :: 换端口
 php -c php.ini -S 127.0.0.1:8090 -t public public\router.php
 ```
 
-首次打开会自动创建 `data/app.db`、建表、写入六阶段模板、13 个 skill、12 个节点模板，以及一笔示例作业 `SCR-2026-0001`（进度 4/6，当前阶段 CT）。
+首次打开会自动创建 `data/app.db`、建表、写入五阶段模板、16 个 skill、28 个节点模板，以及一笔示例作业 `SCR-2026-0001`（进度 1/5，当前阶段 FD）。
 
 首次运行 `serve.cmd` 会自动从 `php.ini.example` 复制出 `php.ini`，**然后你需要把里面的 `extension_dir` 改成自己机器上 PHP 的 ext 目录**（`php.ini` 已被 `.gitignore` 忽略，不会带着别人的本机路径进仓库）。
 
@@ -113,7 +113,7 @@ node -e "const fs=require('fs'),R=require('@fluentui/react-components'),L=R.team
 
 
 
-1. **作业列表 `/`**：SCR 番号、案件名、当前阶段、`已完成阶段/总阶段` 进度、状态色条；右上「新建作业」打开原生 `<dialog>` 弹窗，提交后自动实例化六个阶段。
+1. **作业列表 `/`**：SCR 番号、案件名、当前阶段、`已完成阶段/总阶段` 进度、状态色条；右上「新建作业」打开原生 `<dialog>` 弹窗，提交后自动实例化五个阶段。
 2. **作业详情 `/jobs/{id}`**：顶部阶段轴（当前阶段高亮、被删阶段不显示），下方所选阶段的节点链；可在任意位置插入节点、追加节点、删除节点（只影响本作业）。
 3. **节点工作区 `/jobs/{id}/nodes/{nodeId}`**：顶部列出上游产物与依赖是否就绪；左侧逐个 skill 的产物可编辑 / 重新生成 / 保存；右侧「提交人工确认 → 通过 / 驳回」，通过后产物锁定并推进下游。
 
@@ -151,9 +151,23 @@ node -e "const fs=require('fs'),R=require('@fluentui/react-components'),L=R.team
 - `running` 超过 10 分钟没有回写会被 `Tasks::reap()` 标记为失败，可以重试。
 - 进程日志在 `data/tasks.log`（已 gitignore）。
 
+## 阶段与节点
+
+| 阶段 | 节点（按顺序） |
+| --- | --- |
+| PN 事前調査 | 模型报告 check → DD 素材 check → interface 报告做成 → PN 报告书做成 |
+| FD 基本設計 | IF 式样书 → 机能设计书 → CTD case 检查 |
+| DD 詳細設計 | 详细设计书 → UTD |
+| CT 結合試験 | CT log check → CT log review |
+| UT 単体試験 | UT log check → UT log review |
+
+每个阶段末尾统一追加公共节点 **QA → L7 提交文本 → 提票文本**：PN 7 个、FD 6 个、DD / CT / UT 各 5 个节点，合计 28 个节点模板、16 个 skill。
+
+PN 前三个节点吃的是外部素材——模型工具导出的 HTML 报告、两份 DD 素材、deladd 文件；第 4 个节点才汇总成 PN 报告书。三个检查没做完，报告书就没有依据，所以顺序不能调。
+
 ## 业务规则落地方式
 
-- **六个阶段固定**：`stage_templates` 只有 PN、FD&CTD、DD&UTD、MK、CT、UT 六条；新建作业时全部实例化到 `job_stages`，没有插入阶段的入口。
+- **五个阶段固定**：`stage_templates` 只有 PN、FD、DD、CT、UT 五条；新建作业时全部实例化到 `job_stages`，没有插入阶段的入口。
 - **阶段可删**：删的是本作业的 `job_stages` 行（级联删节点与产物），模板不受影响；轴只渲染剩余阶段，至少保留一个阶段。
 - **节点模板 + 作业内自定义**：新建作业按 `node_templates` + `template_node_skills` 复制节点与 skill 绑定；插入 / 追加的节点写入 `nodes`（`source='custom'`），创建时可勾选 skill。
 - **skill 1..N**：`node_skills` 保存顺序绑定，一个节点可挂多个 skill，按 `seq` 依次展示与生成。
@@ -172,8 +186,8 @@ app/
   bootstrap.php          自动加载、时区、session
   helpers.php            环境变量、转义、flash、渲染、状态色等
   Database.php           PDO 单例、建表、事务包装
-  schema.sql             八张表 + 索引
-  Seed.php               六阶段 / skill / 节点模板 / 示例 SCR
+  schema.sql             九张表 + 索引
+  Seed.php               五阶段 / skill / 节点模板 / 示例 SCR
   Repo.php               阶段实例化、作业状态重算
   Queries.php            列表、详情、节点工作区查询
   Workflow.php           新建 / 增删节点与阶段 / 产物生成与保存 / 确认推进 / 后台任务执行

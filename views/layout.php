@@ -46,7 +46,7 @@ $flashes = flash_take();
     <?= $content ?>
   </main>
 
-  <p class="footer-note">一个 SCR 番号即一个作业容器 · 六阶段固定 · 节点链可增删 · 人工确认后推进</p>
+  <p class="footer-note">一个 SCR 番号即一个作业容器 · 五阶段固定 · 节点链可增删 · 人工确认后推进</p>
 
   <script>
     // 只做对话框的开合：焦点陷阱、Esc 关闭、遮罩都由原生 <dialog> 负责

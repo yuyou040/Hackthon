@@ -7,159 +7,137 @@ use PDO;
 
 final class Seed
 {
+    /** 五个阶段，顺序即流程顺序 */
     private const STAGES = [
         ['key' => 'PN', 'name' => 'PN', 'subtitle' => '事前調査'],
-        ['key' => 'FD&CTD', 'name' => 'FD&CTD', 'subtitle' => '設計書作成'],
-        ['key' => 'DD&UTD', 'name' => 'DD&UTD', 'subtitle' => '詳細設計・UT設計'],
-        ['key' => 'MK', 'name' => 'MK', 'subtitle' => '資料作成'],
+        ['key' => 'FD', 'name' => 'FD', 'subtitle' => '基本設計'],
+        ['key' => 'DD', 'name' => 'DD', 'subtitle' => '詳細設計'],
         ['key' => 'CT', 'name' => 'CT', 'subtitle' => '結合試験'],
         ['key' => 'UT', 'name' => 'UT', 'subtitle' => '単体試験'],
     ];
 
-    private const SURVEY_TEMPLATE = <<<'MD'
-# 調查表（SCR {{scr_no}}）
-
-- 案件名：{{title}}
-- 客户名：{{customer_name}}
-- 担当：{{owner}}
-- 作成日：{{date}}
-
-## 1. 背景与目的
-{{background}}
-
-## 2. 功能需求
-| No | 需求 | 优先级 | 备注 |
-| --- | --- | --- | --- |
-| 1 | {{feature_1}} | 中 |  |
-
-## 3. 非功能需求
-- 性能：
-- 可用性：
-
-## 4. 约束与前提
-
-## 5. 待确认事项
-MD;
-
-    private const FD_TEMPLATE = <<<'MD'
-# FD 設計書（SCR {{scr_no}}）
-
-- 案件名：{{title}}
-- 模块：{{module_name}}
-- 作成日：{{date}}
-
-## 1. 概要
-
-## 2. 画面 / 接口一览
-
-## 3. 处理流程
-
-## 4. 异常处理
-
-## 5. 变更履历
-| 版 | 日付 | 内容 | 担当 |
-| --- | --- | --- | --- |
-| 1.0 | {{date}} | 初版 | {{owner}} |
-MD;
+    /** 公共追加节点：每个阶段末尾都挂这三个 */
+    private const COMMON_NODES = [
+        ['name' => 'QA', 'description' => '本阶段质量检查。', 'skills' => ['QA']],
+        ['name' => 'L7 提交文本', 'description' => '整理提交给 L7 的文本。', 'skills' => ['L7 提交文本']],
+        ['name' => '提票文本', 'description' => '整理本阶段问题的提票文本。', 'skills' => ['提票文本']],
+    ];
 
     /** @return array<int, array<string, mixed>> */
     private static function skills(): array
     {
         return [
             [
-                'name' => '调查表摘要',
-                'description' => '把客户访谈与需求要点整理成标准調查表，不确定项明确标注「要確認」。',
-                'produces' => '调查表',
+                'name' => '模型报告 check',
+                'description' => '读取模型工具导出的 HTML 报告，筛出 error 内容及对应 ID 与报错信息，列成表格。',
+                'produces' => '模型报告检查表',
                 'requires' => [],
-                'templateName' => '調查表模板.md',
-                'templateContent' => self::SURVEY_TEMPLATE,
-                'prompt' => "你是 SCR 作业的售前调查助手。请基于以下信息生成结构化的調查表。\n\nSCR 番号：{{scr_no}}\n案件名：{{title}}\n上游产物：\n{{upstream}}\n\n要求：\n1. 按模板结构输出「調查表」，涵盖背景、功能需求、非功能需求、约束、待确认事项。\n2. 不确定的信息标注「要確認」，不要编造客户事实。\n3. 输出 markdown。",
+                'prompt' => "你是 PN 阶段的静态检查助手。上游会提供一份 HTML 格式的模型报告（建模工具导出）。\n\n要求：\n1. 从报告里筛出所有 error 级别的问题。\n2. 每条输出：ID、报错信息、所在对象（模型/包/对象名）、严重度。\n3. 用 markdown 表格汇总，按 ID 排序。\n4. 报告里没有 error 时明确写「未发现 error」。\n5. 不要编造报告里不存在的 ID 或报错信息；读不到或格式缺失的部分标注「要確認」。",
             ],
             [
-                'name' => '需求确认纪要',
-                'description' => '整理与客户确认后的需求结论、分歧点与后续待办。',
-                'produces' => '需求确认纪要',
-                'requires' => ['调查表'],
-                'prompt' => "你是 SCR 作业的需求确认助手。基于上游产物整理需求确认纪要。\n\nSCR 番号：{{scr_no}}\n案件名：{{title}}\n节点：{{node}}（阶段：{{stage}}）\n上游产物：\n{{upstream}}\n\n要求：分「已确认」「待确认」「风险」三节，逐条列出并给出负责人建议，输出 markdown。",
+                'name' => 'DD 素材 check',
+                'description' => '比对两份 DD 素材，做差分确认，找出哪些数据不一样。',
+                'produces' => 'DD 素材差分报告',
+                'requires' => [],
+                'prompt' => "你是 PN 阶段的差分确认助手。上游会提供两份 DD 素材（旧版 / 新版）。\n\n要求：\n1. 逐项比对两份素材，找出差异：新增、删除、变更。\n2. 输出 markdown 表格：项目 / 旧值 / 新值 / 差异类型 / 影响范围。\n3. 差异类型统一用「追加」「削除」「变更」三种写法。\n4. 只列真实存在的差异，无法判断归属的标注「要確認」。\n5. 最后汇总差异条数。",
             ],
             [
-                'name' => 'FD 设计书起草',
-                'description' => '依据調查表与模板起草 FD 設計書初版，覆盖画面、接口与异常处理。',
-                'produces' => 'FD 设计书',
-                'requires' => ['调查表'],
-                'templateName' => 'FD設計書模板.md',
-                'templateContent' => self::FD_TEMPLATE,
-                'prompt' => "你是 SCR 作业的 FD 设计助手。请依据上游调查表起草 FD 設計書。\n\nSCR 番号：{{scr_no}}\n案件名：{{title}}\n节点：{{node}}\n上游产物：\n{{upstream}}\n\n要求：\n1. 沿用模板章节，补齐画面 / 接口一览、处理流程、异常处理。\n2. 每条设计都要能追溯到调查表里的需求编号。\n3. 输出 markdown，避免空章节。",
+                'name' => 'interface 报告做成',
+                'description' => '依据 deladd 文件，对 new root 标记的内容做新规做成。',
+                'produces' => 'interface 报告',
+                'requires' => [],
+                'prompt' => "你是 PN 阶段的 interface 报告做成助手。上游会提供 deladd 文件（差分追加文件）。\n\n要求：\n1. 只挑出标记为 new root 的内容。\n2. 对每条 new root 做新规做成：接口名 / 调用方向 / 输入项目 / 输出项目 / 备注。\n3. 输出 markdown 表格。\n4. 不是 new root 的内容不要混进来；无法确定的字段标注「要確認」。",
             ],
             [
-                'name' => 'FD 自检清单',
-                'description' => '对刚起草的 FD 做一致性、可测试性、遗漏项自检。',
-                'produces' => 'FD 自检清单',
-                'requires' => ['FD 设计书'],
-                'prompt' => "你是 FD 评审助手。请对 FD 设计书做自检。\n\nSCR 番号：{{scr_no}}\n上游产物：\n{{upstream}}\n\n要求：输出检查项表格（检查点 / 结果 / 说明 / 建议修正），并给出是否可提交评审的结论。",
+                'name' => 'PN 报告书做成',
+                'description' => '汇总模型报告、DD 差分、interface 做成结果，做成 PN 报告书。',
+                'produces' => 'PN 报告书',
+                'requires' => ['模型报告检查表', 'DD 素材差分报告', 'interface 报告'],
+                'prompt' => "你是 PN 阶段的报告书做成助手。请汇总本阶段的上游产物，做成 PN 报告书。\n\n要求：\n1. 章节固定为：作业概要 / 模型报告检查结论 / DD 素材差分结论 / interface 新增内容 / 遗留问题与风险 / 下一步。\n2. 每个结论要能追溯到具体上游产物。\n3. 遗留问题列成表格：问题 / 影响 / 担当 / 期限。\n4. 输出 markdown。",
             ],
             [
-                'name' => 'CTD 检查报告',
-                'description' => '检查 CTD 与 FD 的一致性，输出差异与修正建议。',
-                'produces' => 'CTD 检查报告',
-                'requires' => ['FD 设计书'],
-                'prompt' => "你是 CTD 检查助手。请核对 CTD 内容与上游 FD 设计书是否一致。\n\nSCR 番号：{{scr_no}}\n案件名：{{title}}\n上游产物：\n{{upstream}}\n\n要求：列出「一致项」「差异项」「缺失项」，差异项给出修正建议与影响范围，输出 markdown。",
+                'name' => 'IF 式样书',
+                'description' => '依据 PN 结论做成接口式样书。',
+                'produces' => 'IF 式样书',
+                'requires' => ['PN 报告书'],
+                'prompt' => "你是 FD 阶段的 IF 式样书助手。请依据上游 PN 报告书与 interface 报告，做成 IF 式样书。\n\n要求：\n1. 每个接口用二级标题单独一节：接口 ID / 名称 / 调用方向 / 输入项目 / 输出项目 / 错误处理。\n2. 项目字段写清类型、长度、必须或任意。\n3. 接口 ID 与 PN 报告书里的编号对应。\n4. 输出 markdown。",
             ],
             [
-                'name' => 'DD 文件检查报告',
-                'description' => '检查 DD 文件完整性、与 FD 的追溯关系，输出问题清单。',
-                'produces' => 'DD 检查报告',
-                'requires' => ['FD 设计书', 'CTD 检查报告'],
-                'prompt' => "你是 DD 检查助手。请检查 DD 文件与上游 FD / CTD 的整合性。\n\nSCR 番号：{{scr_no}}\n案件名：{{title}}\n节点：{{node}}\n上游产物：\n{{upstream}}\n\n要求：输出检查结果表格（检查项 / 结论 / 证据 / 待修正），并汇总阻塞项数量。",
+                'name' => '机能设计书',
+                'description' => '依据 IF 式样书做成机能设计书。',
+                'produces' => '机能设计书',
+                'requires' => ['IF 式样书'],
+                'prompt' => "你是 FD 阶段的机能设计书助手。请依据上游 IF 式样书做成机能设计书。\n\n要求：\n1. 按机能划分章节：机能概要 / 处理流程 / 画面与接口 / 异常处理 / 数据更新。\n2. 处理流程用编号步骤，标出判断分支与异常路径。\n3. 每条设计追溯到 IF 式样书的接口 ID。\n4. 输出 markdown。",
             ],
             [
-                'name' => 'Model 报告检查',
-                'description' => '核对 Model 报告与 DD 的一致性、命名规范与可维护性。',
-                'produces' => 'Model 检查报告',
-                'requires' => ['DD 检查报告'],
-                'prompt' => "你是 Model 报告检查助手。请依据上游 DD 检查结论复核 Model 报告。\n\nSCR 番号：{{scr_no}}\n上游产物：\n{{upstream}}\n\n要求：列出 Model 与 DD 的对应关系、命名规范问题、可维护性风险，输出 markdown。",
+                'name' => 'CTD case 检查',
+                'description' => '检查 CTD case 与机能设计书的一致性。',
+                'produces' => 'CTD case 检查报告',
+                'requires' => ['机能设计书'],
+                'prompt' => "你是 CTD case 检查助手。请检查 CTD case 与上游机能设计书是否一致。\n\n要求：\n1. 输出表格：case ID / 检查点 / 结论（一致 / 差异 / 缺失）/ 说明。\n2. 汇总差异项与缺失项各多少条。\n3. 给出是否可进入详细设计的结论。\n4. 输出 markdown。",
             ],
             [
-                'name' => 'MK 资料汇编',
-                'description' => '把前期设计与检查结论汇编为 MK 说明资料。',
-                'produces' => 'MK 资料',
-                'requires' => ['DD 检查报告', 'Model 检查报告'],
-                'prompt' => "你是 MK 资料助手。请把上游设计与检查产物汇编成 MK 说明资料。\n\nSCR 番号：{{scr_no}}\n案件名：{{title}}\n上游产物：\n{{upstream}}\n\n要求：包含背景、方案概要、设计要点、检查结论、遗留风险、评审关注点，输出 markdown。",
+                'name' => '详细设计书',
+                'description' => '依据机能设计书做成详细设计书。',
+                'produces' => '详细设计书',
+                'requires' => ['机能设计书'],
+                'prompt' => "你是 DD 阶段的详细设计书助手。请依据上游机能设计书做成详细设计书。\n\n要求：\n1. 按模块划分：模块概要 / 类与方法 / 数据库访问 / 事务与排他 / 异常处理。\n2. 方法级要写清入参、出参、处理要点。\n3. 与机能设计书的机能编号对应。\n4. 输出 markdown。",
             ],
             [
-                'name' => 'MK 评审记录',
-                'description' => '整理 MK 评审意见、决议与行动项。',
-                'produces' => 'MK 评审记录',
-                'requires' => ['MK 资料'],
-                'prompt' => "你是 MK 评审记录助手。请基于上游 MK 资料整理评审记录。\n\nSCR 番号：{{scr_no}}\n上游产物：\n{{upstream}}\n\n要求：输出评审意见列表（意见 / 决议 / 担当 / 期限），并标注阻塞项。",
+                'name' => 'UTD',
+                'description' => '依据详细设计书做成单体测试设计书。',
+                'produces' => 'UTD',
+                'requires' => ['详细设计书'],
+                'prompt' => "你是 DD 阶段的 UTD（单体测试设计书）助手。请依据上游详细设计书做成 UTD。\n\n要求：\n1. 用例表格：用例 ID / 对象方法 / 前置条件 / 输入 / 期待结果 / 覆盖类型。\n2. 每个方法至少覆盖正常系与异常系，关键方法补边界值。\n3. 覆盖类型统一用「正常」「异常」「边界」。\n4. 输出 markdown。",
             ],
             [
-                'name' => 'CT 用例设计',
-                'description' => '基于 FD 设计书设计 CT 用例，覆盖正常系与异常系。',
-                'produces' => 'CT 用例',
-                'requires' => ['FD 设计书'],
-                'prompt' => "你是 CT 用例设计助手。请依据上游 FD 设计书设计结合测试用例。\n\nSCR 番号：{{scr_no}}\n案件名：{{title}}\n节点：{{node}}\n上游产物：\n{{upstream}}\n\n要求：用例表格包含 ID / 场景 / 前置条件 / 步骤 / 期待结果 / 优先级，覆盖异常系与边界值，输出 markdown。",
+                'name' => 'CT log check',
+                'description' => '检查 CT 执行 log，统计成败并列出失败项。',
+                'produces' => 'CT log 检查结果',
+                'requires' => [],
+                'prompt' => "你是 CT 阶段的 log 检查助手。请检查上游提供的 CT 执行 log。\n\n要求：\n1. 统计用例总数、成功数、失败数。\n2. 失败项列表格：case ID / 失败现象 / 错误码 / 复现步骤。\n3. 初步区分环境问题与代码问题。\n4. 输出 markdown，判断不了的标注「要確認」。",
             ],
             [
-                'name' => 'CT 结果确认',
-                'description' => '汇总 CT 执行结果、缺陷与回归结论。',
-                'produces' => 'CT 报告',
-                'requires' => ['CT 用例'],
-                'prompt' => "你是 CT 结果确认助手。请根据上游 CT 用例与执行情况整理结果。\n\nSCR 番号：{{scr_no}}\n上游产物：\n{{upstream}}\n\n要求：输出执行统计、缺陷一览（等级 / 状态 / 影响）、残留风险与是否可进入 UT 的结论。",
+                'name' => 'CT log review',
+                'description' => '复核 CT log 检查结果，给出判定与结论。',
+                'produces' => 'CT log 评审记录',
+                'requires' => ['CT log 检查结果'],
+                'prompt' => "你是 CT 阶段的 log 评审助手。请复核上游 CT log 检查结果。\n\n要求：\n1. 对每个失败项给出判定：缺陷 / 规格问题 / 环境问题 / 用例问题。\n2. 输出评审表格：case ID / 判定 / 依据 / 担当 / 处置。\n3. 给出是否可进入 UT 的结论。\n4. 输出 markdown。",
             ],
             [
-                'name' => 'UT 用例与报告',
-                'description' => '依据 DD 检查结论生成 UT 用例与执行报告骨架。',
-                'produces' => 'UT 报告',
-                'requires' => ['DD 检查报告'],
-                'prompt' => "你是 UT 助手。请依据上游 DD 检查结论生成 UT 用例与执行报告。\n\nSCR 番号：{{scr_no}}\n案件名：{{title}}\n节点：{{node}}\n上游产物：\n{{upstream}}\n\n要求：输出用例表格与执行结果模板（用例 / 覆盖率 / 结果 / 备注），并列出未覆盖点，输出 markdown。",
+                'name' => 'UT log check',
+                'description' => '检查 UT 执行 log，统计成败并列出失败项。',
+                'produces' => 'UT log 检查结果',
+                'requires' => [],
+                'prompt' => "你是 UT 阶段的 log 检查助手。请检查上游提供的 UT 执行 log。\n\n要求：\n1. 统计用例总数、成功数、失败数、覆盖率。\n2. 失败项列表格：case ID / 对象方法 / 失败现象 / 错误信息。\n3. 标出未执行与未覆盖的用例。\n4. 输出 markdown，判断不了的标注「要確認」。",
             ],
             [
-                'name' => 'UT 报告审阅',
-                'description' => '审阅 UT 报告完整性与覆盖率，给出可否交付的结论。',
-                'produces' => 'UT 审阅记录',
-                'requires' => ['UT 报告'],
-                'prompt' => "你是 UT 审阅助手。请审阅上游 UT 报告。\n\nSCR 番号：{{scr_no}}\n上游产物：\n{{upstream}}\n\n要求：输出审阅结论（通过 / 有条件通过 / 驳回）、覆盖率评价、遗留问题与交付建议。",
+                'name' => 'UT log review',
+                'description' => '复核 UT log 检查结果，给出判定与结论。',
+                'produces' => 'UT log 评审记录',
+                'requires' => ['UT log 检查结果'],
+                'prompt' => "你是 UT 阶段的 log 评审助手。请复核上游 UT log 检查结果。\n\n要求：\n1. 对每个失败项给出判定：缺陷 / 规格问题 / 环境问题 / 用例问题。\n2. 输出评审表格：case ID / 判定 / 依据 / 担当 / 处置。\n3. 评价覆盖率是否达标，给出本阶段是否可交付的结论。\n4. 输出 markdown。",
+            ],
+            [
+                'name' => 'QA',
+                'description' => '对本阶段产物做质量检查。',
+                'produces' => 'QA 检查记录',
+                'requires' => [],
+                'prompt' => "你是 QA 节点助手。请对本阶段已产出的内容做质量检查。\n\n要求：\n1. 检查项固定为：完整性 / 一致性 / 可追溯性 / 格式规范。\n2. 输出表格：检查项 / 结论 / 问题 / 建议。\n3. 给出本阶段是否可交付的结论。\n4. 输出 markdown。",
+            ],
+            [
+                'name' => 'L7 提交文本',
+                'description' => '整理本阶段提交给 L7 的文本。',
+                'produces' => 'L7 提交文本',
+                'requires' => [],
+                'prompt' => "你是 L7 提交文本助手。请把本阶段的成果整理成可直接提交给 L7 的文本。\n\n要求：\n1. 固定章节：提交概要 / 对象范围 / 完成内容 / 未完成与风险 / 需 L7 确认事项。\n2. 语气正式简洁，不用口语化表达。\n3. 每条完成内容注明对应产物名称。\n4. 输出 markdown。",
+            ],
+            [
+                'name' => '提票文本',
+                'description' => '把本阶段发现的问题整理成提票文本。',
+                'produces' => '提票文本',
+                'requires' => [],
+                'prompt' => "你是提票文本助手。请把本阶段发现的问题整理成提票（问题单）文本。\n\n要求：\n1. 每张票单独一节：标题 / 现象 / 复现步骤 / 期待结果 / 实际结果 / 影响范围 / 优先级。\n2. 一个问题一张票，不要合并。\n3. 优先级用「高」「中」「低」。\n4. 输出 markdown。",
             ],
         ];
     }
@@ -167,20 +145,44 @@ MD;
     /** @return array<int, array{stageKey: string, name: string, description: string, skills: array<int, string>}> */
     private static function nodeTemplates(): array
     {
-        return [
-            ['stageKey' => 'PN', 'name' => '調查表作成', 'description' => '根据客户访谈整理标准調查表。', 'skills' => ['调查表摘要']],
-            ['stageKey' => 'PN', 'name' => '需求確認', 'description' => '与客户确认需求范围并留下纪要。', 'skills' => ['需求确认纪要']],
-            ['stageKey' => 'FD&CTD', 'name' => 'FD 設計書作成', 'description' => '起草 FD 設計書并完成自检。', 'skills' => ['FD 设计书起草', 'FD 自检清单']],
-            ['stageKey' => 'FD&CTD', 'name' => 'CTD 檢查', 'description' => '核对 CTD 与 FD 的一致性。', 'skills' => ['CTD 检查报告']],
-            ['stageKey' => 'DD&UTD', 'name' => 'DD 文件检查', 'description' => '检查 DD 文件的完整性与追溯关系。', 'skills' => ['DD 文件检查报告']],
-            ['stageKey' => 'DD&UTD', 'name' => 'Model 报告检查', 'description' => '复核 Model 报告与 DD 的一致性。', 'skills' => ['Model 报告检查']],
-            ['stageKey' => 'MK', 'name' => 'MK 資料作成', 'description' => '汇编 MK 说明资料。', 'skills' => ['MK 资料汇编']],
-            ['stageKey' => 'MK', 'name' => 'MK 評審', 'description' => '组织 MK 评审并记录决议。', 'skills' => ['MK 评审记录']],
-            ['stageKey' => 'CT', 'name' => 'CT 実施', 'description' => '设计并执行结合测试。', 'skills' => ['CT 用例设计']],
-            ['stageKey' => 'CT', 'name' => 'CT 結果確認', 'description' => '确认 CT 结果与残留风险。', 'skills' => ['CT 结果确认']],
-            ['stageKey' => 'UT', 'name' => 'UT 実施', 'description' => '设计并执行单体测试。', 'skills' => ['UT 用例与报告']],
-            ['stageKey' => 'UT', 'name' => 'UT 報告', 'description' => '审阅 UT 报告并给出交付结论。', 'skills' => ['UT 报告审阅']],
+        $perStage = [
+            'PN' => [
+                ['name' => '模型报告 check', 'description' => '读取模型导出的 HTML 报告，筛出 error 与对应 ID。', 'skills' => ['模型报告 check']],
+                ['name' => 'DD 素材 check', 'description' => '比对两份 DD 素材，确认数据差异。', 'skills' => ['DD 素材 check']],
+                ['name' => 'interface 报告做成', 'description' => '依据 deladd 文件，对 new root 内容做新规做成。', 'skills' => ['interface 报告做成']],
+                ['name' => 'PN 报告书做成', 'description' => '汇总以上结果，做成 PN 报告书。', 'skills' => ['PN 报告书做成']],
+            ],
+            'FD' => [
+                ['name' => 'IF 式样书', 'description' => '做成接口式样书。', 'skills' => ['IF 式样书']],
+                ['name' => '机能设计书', 'description' => '做成机能设计书。', 'skills' => ['机能设计书']],
+                ['name' => 'CTD case 检查', 'description' => '检查 CTD case 与机能设计书的一致性。', 'skills' => ['CTD case 检查']],
+            ],
+            'DD' => [
+                ['name' => '详细设计书', 'description' => '做成详细设计书。', 'skills' => ['详细设计书']],
+                ['name' => 'UTD', 'description' => '做成单体测试设计书。', 'skills' => ['UTD']],
+            ],
+            'CT' => [
+                ['name' => 'CT log check', 'description' => '检查 CT 执行 log。', 'skills' => ['CT log check']],
+                ['name' => 'CT log review', 'description' => '复核 CT log 检查结果。', 'skills' => ['CT log review']],
+            ],
+            'UT' => [
+                ['name' => 'UT log check', 'description' => '检查 UT 执行 log。', 'skills' => ['UT log check']],
+                ['name' => 'UT log review', 'description' => '复核 UT log 检查结果。', 'skills' => ['UT log review']],
+            ],
         ];
+
+        $result = [];
+        foreach (self::STAGES as $stage) {
+            $key = $stage['key'];
+            foreach ($perStage[$key] ?? [] as $node) {
+                $result[] = ['stageKey' => $key] + $node;
+            }
+            foreach (self::COMMON_NODES as $node) {
+                $result[] = ['stageKey' => $key] + $node;
+            }
+        }
+
+        return $result;
     }
 
     public static function run(PDO $pdo): void
@@ -256,8 +258,9 @@ MD;
             return;
         }
 
-        $completedKeys = ['PN', 'FD&CTD', 'DD&UTD', 'MK'];
-        $currentKey = 'CT';
+        // 示例作业：PN 全部完成，FD 从第一个节点开始
+        $completedKeys = ['PN'];
+        $currentKey = 'FD';
         $confirmedAt = '2026-12-15T08:30:00.000Z';
 
         $selectStages = $pdo->prepare('SELECT id, stage_key, name FROM job_stages WHERE job_id = ? ORDER BY seq');

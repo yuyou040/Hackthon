@@ -7,7 +7,7 @@ declare(strict_types=1);
 <div class="page-head">
   <div>
     <h1>作业列表</h1>
-    <p>一个 SCR 番号即一个作业容器，贯穿 PN → FD&amp;CTD → DD&amp;UTD → MK → CT → UT。</p>
+    <p>一个 SCR 番号即一个作业容器，贯穿 PN → FD → DD → CT → UT。</p>
   </div>
   <button class="button button--primary" type="button" data-dialog-open="new-job">新建作业</button>
 </div>
@@ -17,7 +17,7 @@ declare(strict_types=1);
     <div class="dialog__body">
       <h2 class="dialog__title" id="new-job-title">新建 SCR 作业</h2>
       <p class="dialog__hint">
-        新建后会自动实例化 PN → FD&amp;CTD → DD&amp;UTD → MK → CT → UT 六个阶段，
+        新建后会自动实例化 PN → FD → DD → CT → UT 五个阶段，
         每个阶段按模板预置节点与 skill；用不上的阶段可以后续删除。
       </p>
       <label class="field">
