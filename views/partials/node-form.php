@@ -29,8 +29,9 @@ declare(strict_types=1);
     <div>
       <div class="muted" style="margin-bottom:6px">绑定 skill（按顺序执行，可多选）</div>
       <?php
-      // QA / L7 提交文本 / 提票文本 是公共项，不进任何阶段的默认节点链，
-      // 只在「追加节点」这里按需勾选。
+      // 按名称把公共项（QA / L7 提交文本 / 提票文本）归到单独一组：
+      // 它们不进任何阶段的默认节点链，只在这里按需勾选。
+      // 当前库里还没有这几条 skill，分组自然为空。
       $commonNames = ['QA', 'L7 提交文本', '提票文本'];
       $stageSkills = [];
       $commonSkills = [];

@@ -16,7 +16,13 @@ final class Seed
         ['key' => 'UT', 'name' => 'UT', 'subtitle' => '単体試験'],
     ];
 
-    /** @return array<int, array<string, mixed>> */
+    /**
+     * 目前只登记已经明确作业内容的 skill（PN 的四个节点）。
+     * FD / DD / CT / UT 的节点先留空，等真实规范准备好了再挂上，
+     * 不用占位 prompt 冒充业务规则。
+     *
+     * @return array<int, array<string, mixed>>
+     */
     private static function skills(): array
     {
         return [
@@ -32,7 +38,7 @@ final class Seed
                 'description' => '比对两份 DD 素材，做差分确认，找出哪些数据不一样。',
                 'produces' => 'DD 素材差分报告',
                 'requires' => [],
-                'prompt' => "你是 PN 阶段的差分确认助手。上游会提供两份 DD 素材（旧版 / 新版）。\n\n要求：\n1. 逐项比对两份素材，找出差异：新增、删除、变更。\n2. 输出 markdown 表格：项目 / 旧值 / 新值 / 差异类型 / 影响范围。\n3. 差异类型统一用「追加」「削除」「变更」三种写法。\n4. 只列真实存在的差异，无法判断归属的标注「要確認」。\n5. 最后汇总差异条数。",
+                'prompt' => "你是 PN 阶段的差分确认助手。上游会提供两份 DD 素材（旧版 / 新版）。\n\n要求：\n1. 逐项比对两份素材，找出差异：新增、删除、变更。\n2. 输出 markdown 表格：项目 / 旧值 / 新值 / 差异类型 / 影响范围。\n3. 差异类型统一用「追加」「削除」「変更」三种写法。\n4. 只列真实存在的差异，无法判断归属的标注「要確認」。\n5. 最后汇总差异条数。",
             ],
             [
                 'name' => 'interface 报告做成',
@@ -48,116 +54,31 @@ final class Seed
                 'requires' => ['模型报告检查表', 'DD 素材差分报告', 'interface 报告'],
                 'prompt' => "你是 PN 阶段的报告书做成助手。请汇总本阶段的上游产物，做成 PN 报告书。\n\n要求：\n1. 章节固定为：作业概要 / 模型报告检查结论 / DD 素材差分结论 / interface 新增内容 / 遗留问题与风险 / 下一步。\n2. 每个结论要能追溯到具体上游产物。\n3. 遗留问题列成表格：问题 / 影响 / 担当 / 期限。\n4. 输出 markdown。",
             ],
-            [
-                'name' => 'IF 式样书',
-                'description' => '依据 PN 结论做成接口式样书。',
-                'produces' => 'IF 式样书',
-                'requires' => ['PN 报告书'],
-                'prompt' => "你是 FD 阶段的 IF 式样书助手。请依据上游 PN 报告书与 interface 报告，做成 IF 式样书。\n\n要求：\n1. 每个接口用二级标题单独一节：接口 ID / 名称 / 调用方向 / 输入项目 / 输出项目 / 错误处理。\n2. 项目字段写清类型、长度、必须或任意。\n3. 接口 ID 与 PN 报告书里的编号对应。\n4. 输出 markdown。",
-            ],
-            [
-                'name' => '机能设计书',
-                'description' => '依据 IF 式样书做成机能设计书。',
-                'produces' => '机能设计书',
-                'requires' => ['IF 式样书'],
-                'prompt' => "你是 FD 阶段的机能设计书助手。请依据上游 IF 式样书做成机能设计书。\n\n要求：\n1. 按机能划分章节：机能概要 / 处理流程 / 画面与接口 / 异常处理 / 数据更新。\n2. 处理流程用编号步骤，标出判断分支与异常路径。\n3. 每条设计追溯到 IF 式样书的接口 ID。\n4. 输出 markdown。",
-            ],
-            [
-                'name' => 'CTD case 检查',
-                'description' => '检查 CTD case 与机能设计书的一致性。',
-                'produces' => 'CTD case 检查报告',
-                'requires' => ['机能设计书'],
-                'prompt' => "你是 CTD case 检查助手。请检查 CTD case 与上游机能设计书是否一致。\n\n要求：\n1. 输出表格：case ID / 检查点 / 结论（一致 / 差异 / 缺失）/ 说明。\n2. 汇总差异项与缺失项各多少条。\n3. 给出是否可进入详细设计的结论。\n4. 输出 markdown。",
-            ],
-            [
-                'name' => '详细设计书',
-                'description' => '依据机能设计书做成详细设计书。',
-                'produces' => '详细设计书',
-                'requires' => ['机能设计书'],
-                'prompt' => "你是 DD 阶段的详细设计书助手。请依据上游机能设计书做成详细设计书。\n\n要求：\n1. 按模块划分：模块概要 / 类与方法 / 数据库访问 / 事务与排他 / 异常处理。\n2. 方法级要写清入参、出参、处理要点。\n3. 与机能设计书的机能编号对应。\n4. 输出 markdown。",
-            ],
-            [
-                'name' => 'UTD',
-                'description' => '依据详细设计书做成单体测试设计书。',
-                'produces' => 'UTD',
-                'requires' => ['详细设计书'],
-                'prompt' => "你是 DD 阶段的 UTD（单体测试设计书）助手。请依据上游详细设计书做成 UTD。\n\n要求：\n1. 用例表格：用例 ID / 对象方法 / 前置条件 / 输入 / 期待结果 / 覆盖类型。\n2. 每个方法至少覆盖正常系与异常系，关键方法补边界值。\n3. 覆盖类型统一用「正常」「异常」「边界」。\n4. 输出 markdown。",
-            ],
-            [
-                'name' => 'CT log check',
-                'description' => '检查 CT 执行 log，统计成败并列出失败项。',
-                'produces' => 'CT log 检查结果',
-                'requires' => [],
-                'prompt' => "你是 CT 阶段的 log 检查助手。请检查上游提供的 CT 执行 log。\n\n要求：\n1. 统计用例总数、成功数、失败数。\n2. 失败项列表格：case ID / 失败现象 / 错误码 / 复现步骤。\n3. 初步区分环境问题与代码问题。\n4. 输出 markdown，判断不了的标注「要確認」。",
-            ],
-            [
-                'name' => 'CT log review',
-                'description' => '复核 CT log 检查结果，给出判定与结论。',
-                'produces' => 'CT log 评审记录',
-                'requires' => ['CT log 检查结果'],
-                'prompt' => "你是 CT 阶段的 log 评审助手。请复核上游 CT log 检查结果。\n\n要求：\n1. 对每个失败项给出判定：缺陷 / 规格问题 / 环境问题 / 用例问题。\n2. 输出评审表格：case ID / 判定 / 依据 / 担当 / 处置。\n3. 给出是否可进入 UT 的结论。\n4. 输出 markdown。",
-            ],
-            [
-                'name' => 'UT log check',
-                'description' => '检查 UT 执行 log，统计成败并列出失败项。',
-                'produces' => 'UT log 检查结果',
-                'requires' => [],
-                'prompt' => "你是 UT 阶段的 log 检查助手。请检查上游提供的 UT 执行 log。\n\n要求：\n1. 统计用例总数、成功数、失败数、覆盖率。\n2. 失败项列表格：case ID / 对象方法 / 失败现象 / 错误信息。\n3. 标出未执行与未覆盖的用例。\n4. 输出 markdown，判断不了的标注「要確認」。",
-            ],
-            [
-                'name' => 'UT log review',
-                'description' => '复核 UT log 检查结果，给出判定与结论。',
-                'produces' => 'UT log 评审记录',
-                'requires' => ['UT log 检查结果'],
-                'prompt' => "你是 UT 阶段的 log 评审助手。请复核上游 UT log 检查结果。\n\n要求：\n1. 对每个失败项给出判定：缺陷 / 规格问题 / 环境问题 / 用例问题。\n2. 输出评审表格：case ID / 判定 / 依据 / 担当 / 处置。\n3. 评价覆盖率是否达标，给出本阶段是否可交付的结论。\n4. 输出 markdown。",
-            ],
-            [
-                'name' => 'QA',
-                'description' => '对本阶段产物做质量检查。',
-                'produces' => 'QA 检查记录',
-                'requires' => [],
-                'prompt' => "你是 QA 节点助手。请对本阶段已产出的内容做质量检查。\n\n要求：\n1. 检查项固定为：完整性 / 一致性 / 可追溯性 / 格式规范。\n2. 输出表格：检查项 / 结论 / 问题 / 建议。\n3. 给出本阶段是否可交付的结论。\n4. 输出 markdown。",
-            ],
-            [
-                'name' => 'L7 提交文本',
-                'description' => '整理本阶段提交给 L7 的文本。',
-                'produces' => 'L7 提交文本',
-                'requires' => [],
-                'prompt' => "你是 L7 提交文本助手。请把本阶段的成果整理成可直接提交给 L7 的文本。\n\n要求：\n1. 固定章节：提交概要 / 对象范围 / 完成内容 / 未完成与风险 / 需 L7 确认事项。\n2. 语气正式简洁，不用口语化表达。\n3. 每条完成内容注明对应产物名称。\n4. 输出 markdown。",
-            ],
-            [
-                'name' => '提票文本',
-                'description' => '把本阶段发现的问题整理成提票文本。',
-                'produces' => '提票文本',
-                'requires' => [],
-                'prompt' => "你是提票文本助手。请把本阶段发现的问题整理成提票（问题单）文本。\n\n要求：\n1. 每张票单独一节：标题 / 现象 / 复现步骤 / 期待结果 / 实际结果 / 影响范围 / 优先级。\n2. 一个问题一张票，不要合并。\n3. 优先级用「高」「中」「低」。\n4. 输出 markdown。",
-            ],
         ];
     }
 
     /** @return array<int, array{stageKey: string, name: string, description: string, skills: array<int, string>}> */
     private static function nodeTemplates(): array
     {
-        // QA / L7 提交文本 / 提票文本 这三个公共 skill 不预设进任何阶段的节点链，
-        // 需要时在任意阶段用「追加节点」手动挂上去。
+        // 节点结构先定下来；skills 为空表示还没绑定，等真实作业规范到位再挂。
         return [
             ['stageKey' => 'PN', 'name' => '模型报告 check', 'description' => '读取模型导出的 HTML 报告，筛出 error 与对应 ID。', 'skills' => ['模型报告 check']],
             ['stageKey' => 'PN', 'name' => 'DD 素材 check', 'description' => '比对两份 DD 素材，确认数据差异。', 'skills' => ['DD 素材 check']],
             ['stageKey' => 'PN', 'name' => 'interface 报告做成', 'description' => '依据 deladd 文件，对 new root 内容做新规做成。', 'skills' => ['interface 报告做成']],
             ['stageKey' => 'PN', 'name' => 'PN 报告书做成', 'description' => '汇总以上结果，做成 PN 报告书。', 'skills' => ['PN 报告书做成']],
 
-            ['stageKey' => 'FD', 'name' => 'IF 式样书', 'description' => '做成接口式样书。', 'skills' => ['IF 式样书']],
-            ['stageKey' => 'FD', 'name' => '机能设计书', 'description' => '做成机能设计书。', 'skills' => ['机能设计书']],
-            ['stageKey' => 'FD', 'name' => 'CTD case 检查', 'description' => '检查 CTD case 与机能设计书的一致性。', 'skills' => ['CTD case 检查']],
+            ['stageKey' => 'FD', 'name' => 'IF 式样书', 'description' => '做成接口式样书。', 'skills' => []],
+            ['stageKey' => 'FD', 'name' => '机能设计书', 'description' => '做成机能设计书。', 'skills' => []],
+            ['stageKey' => 'FD', 'name' => 'CTD case 检查', 'description' => '检查 CTD case 与机能设计书的一致性。', 'skills' => []],
 
-            ['stageKey' => 'DD', 'name' => '详细设计书', 'description' => '做成详细设计书。', 'skills' => ['详细设计书']],
-            ['stageKey' => 'DD', 'name' => 'UTD', 'description' => '做成单体测试设计书。', 'skills' => ['UTD']],
+            ['stageKey' => 'DD', 'name' => '详细设计书', 'description' => '做成详细设计书。', 'skills' => []],
+            ['stageKey' => 'DD', 'name' => 'UTD', 'description' => '做成单体测试设计书。', 'skills' => []],
 
-            ['stageKey' => 'CT', 'name' => 'CT log check', 'description' => '检查 CT 执行 log。', 'skills' => ['CT log check']],
-            ['stageKey' => 'CT', 'name' => 'CT log review', 'description' => '复核 CT log 检查结果。', 'skills' => ['CT log review']],
+            ['stageKey' => 'CT', 'name' => 'CT log check', 'description' => '检查 CT 执行 log。', 'skills' => []],
+            ['stageKey' => 'CT', 'name' => 'CT log review', 'description' => '复核 CT log 检查结果。', 'skills' => []],
 
-            ['stageKey' => 'UT', 'name' => 'UT log check', 'description' => '检查 UT 执行 log。', 'skills' => ['UT log check']],
-            ['stageKey' => 'UT', 'name' => 'UT log review', 'description' => '复核 UT log 检查结果。', 'skills' => ['UT log review']],
+            ['stageKey' => 'UT', 'name' => 'UT log check', 'description' => '检查 UT 执行 log。', 'skills' => []],
+            ['stageKey' => 'UT', 'name' => 'UT log review', 'description' => '复核 UT log 检查结果。', 'skills' => []],
         ];
     }
 

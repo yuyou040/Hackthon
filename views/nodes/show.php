@@ -70,11 +70,13 @@ $artifactClass = static fn (?string $status): string => match ($status) {
 <div class="card">
   <div class="card-title">
     <h2>上游产物</h2>
-    <span class="muted">本节点按 skill 依赖自动吃到的上游产物</span>
+    <span class="muted"><?= $skills === []
+        ? '本节点未绑定 skill，下面列出更早阶段的全部产物供参考'
+        : '本节点按 skill 依赖自动吃到的上游产物' ?></span>
   </div>
 
   <?php if ($detail['requirements'] === []): ?>
-    <span class="muted">本节点不需要上游产物。</span>
+    <span class="muted"><?= $skills === [] ? '暂不校验依赖。' : '本节点不需要上游产物。' ?></span>
   <?php else: ?>
     <div class="row">
       <?php foreach ($detail['requirements'] as $label): ?>
@@ -200,16 +202,27 @@ $artifactClass = static fn (?string $status): string => match ($status) {
     </div>
 
     <ol class="steps">
-      <li><span>1</span>运行 skill，生成 <?= count($skills) ?> 份产物</li>
-      <li><span>2</span>在左侧编辑并保存草稿</li>
-      <li><span>3</span>提交人工确认（节点变为待确认）</li>
-      <li><span>4</span>人工通过后产物锁定，流程推进到下一节点</li>
+      <?php if ($skills === []): ?>
+        <li><span>1</span>本节点还没绑定 skill，不需要运行</li>
+        <li><span>2</span>规范准备好后，在作业页追加节点并勾上对应 skill</li>
+        <li><span>3</span>提交人工确认（节点变为待确认）</li>
+        <li><span>4</span>人工通过后流程推进到下一节点</li>
+      <?php else: ?>
+        <li><span>1</span>运行 skill，生成 <?= count($skills) ?> 份产物</li>
+        <li><span>2</span>在左侧编辑并保存草稿</li>
+        <li><span>3</span>提交人工确认（节点变为待确认）</li>
+        <li><span>4</span>人工通过后产物锁定，流程推进到下一节点</li>
+      <?php endif; ?>
     </ol>
 
     <div class="message message--<?= $allReady ? 'success' : 'warn' ?>" style="margin:0">
-      <?= $allReady
-          ? '产物已就绪（' . count($skills) . ' 个 skill）'
-          : '还有 skill 产物为空，暂不能提交或通过' ?>
+      <?php if ($skills === []): ?>
+        该节点还没有绑定 skill，可直接人工通过；等真实规范准备好再挂上。
+      <?php else: ?>
+        <?= $allReady
+            ? '产物已就绪（' . count($skills) . ' 个 skill）'
+            : '还有 skill 产物为空，暂不能提交或通过' ?>
+      <?php endif; ?>
     </div>
 
     <form method="post" action="<?= e($nodeBase) ?>/submit">
