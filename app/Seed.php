@@ -16,13 +16,6 @@ final class Seed
         ['key' => 'UT', 'name' => 'UT', 'subtitle' => '単体試験'],
     ];
 
-    /** 公共追加节点：每个阶段末尾都挂这三个 */
-    private const COMMON_NODES = [
-        ['name' => 'QA', 'description' => '本阶段质量检查。', 'skills' => ['QA']],
-        ['name' => 'L7 提交文本', 'description' => '整理提交给 L7 的文本。', 'skills' => ['L7 提交文本']],
-        ['name' => '提票文本', 'description' => '整理本阶段问题的提票文本。', 'skills' => ['提票文本']],
-    ];
-
     /** @return array<int, array<string, mixed>> */
     private static function skills(): array
     {
@@ -145,44 +138,27 @@ final class Seed
     /** @return array<int, array{stageKey: string, name: string, description: string, skills: array<int, string>}> */
     private static function nodeTemplates(): array
     {
-        $perStage = [
-            'PN' => [
-                ['name' => '模型报告 check', 'description' => '读取模型导出的 HTML 报告，筛出 error 与对应 ID。', 'skills' => ['模型报告 check']],
-                ['name' => 'DD 素材 check', 'description' => '比对两份 DD 素材，确认数据差异。', 'skills' => ['DD 素材 check']],
-                ['name' => 'interface 报告做成', 'description' => '依据 deladd 文件，对 new root 内容做新规做成。', 'skills' => ['interface 报告做成']],
-                ['name' => 'PN 报告书做成', 'description' => '汇总以上结果，做成 PN 报告书。', 'skills' => ['PN 报告书做成']],
-            ],
-            'FD' => [
-                ['name' => 'IF 式样书', 'description' => '做成接口式样书。', 'skills' => ['IF 式样书']],
-                ['name' => '机能设计书', 'description' => '做成机能设计书。', 'skills' => ['机能设计书']],
-                ['name' => 'CTD case 检查', 'description' => '检查 CTD case 与机能设计书的一致性。', 'skills' => ['CTD case 检查']],
-            ],
-            'DD' => [
-                ['name' => '详细设计书', 'description' => '做成详细设计书。', 'skills' => ['详细设计书']],
-                ['name' => 'UTD', 'description' => '做成单体测试设计书。', 'skills' => ['UTD']],
-            ],
-            'CT' => [
-                ['name' => 'CT log check', 'description' => '检查 CT 执行 log。', 'skills' => ['CT log check']],
-                ['name' => 'CT log review', 'description' => '复核 CT log 检查结果。', 'skills' => ['CT log review']],
-            ],
-            'UT' => [
-                ['name' => 'UT log check', 'description' => '检查 UT 执行 log。', 'skills' => ['UT log check']],
-                ['name' => 'UT log review', 'description' => '复核 UT log 检查结果。', 'skills' => ['UT log review']],
-            ],
+        // QA / L7 提交文本 / 提票文本 这三个公共 skill 不预设进任何阶段的节点链，
+        // 需要时在任意阶段用「追加节点」手动挂上去。
+        return [
+            ['stageKey' => 'PN', 'name' => '模型报告 check', 'description' => '读取模型导出的 HTML 报告，筛出 error 与对应 ID。', 'skills' => ['模型报告 check']],
+            ['stageKey' => 'PN', 'name' => 'DD 素材 check', 'description' => '比对两份 DD 素材，确认数据差异。', 'skills' => ['DD 素材 check']],
+            ['stageKey' => 'PN', 'name' => 'interface 报告做成', 'description' => '依据 deladd 文件，对 new root 内容做新规做成。', 'skills' => ['interface 报告做成']],
+            ['stageKey' => 'PN', 'name' => 'PN 报告书做成', 'description' => '汇总以上结果，做成 PN 报告书。', 'skills' => ['PN 报告书做成']],
+
+            ['stageKey' => 'FD', 'name' => 'IF 式样书', 'description' => '做成接口式样书。', 'skills' => ['IF 式样书']],
+            ['stageKey' => 'FD', 'name' => '机能设计书', 'description' => '做成机能设计书。', 'skills' => ['机能设计书']],
+            ['stageKey' => 'FD', 'name' => 'CTD case 检查', 'description' => '检查 CTD case 与机能设计书的一致性。', 'skills' => ['CTD case 检查']],
+
+            ['stageKey' => 'DD', 'name' => '详细设计书', 'description' => '做成详细设计书。', 'skills' => ['详细设计书']],
+            ['stageKey' => 'DD', 'name' => 'UTD', 'description' => '做成单体测试设计书。', 'skills' => ['UTD']],
+
+            ['stageKey' => 'CT', 'name' => 'CT log check', 'description' => '检查 CT 执行 log。', 'skills' => ['CT log check']],
+            ['stageKey' => 'CT', 'name' => 'CT log review', 'description' => '复核 CT log 检查结果。', 'skills' => ['CT log review']],
+
+            ['stageKey' => 'UT', 'name' => 'UT log check', 'description' => '检查 UT 执行 log。', 'skills' => ['UT log check']],
+            ['stageKey' => 'UT', 'name' => 'UT log review', 'description' => '复核 UT log 检查结果。', 'skills' => ['UT log review']],
         ];
-
-        $result = [];
-        foreach (self::STAGES as $stage) {
-            $key = $stage['key'];
-            foreach ($perStage[$key] ?? [] as $node) {
-                $result[] = ['stageKey' => $key] + $node;
-            }
-            foreach (self::COMMON_NODES as $node) {
-                $result[] = ['stageKey' => $key] + $node;
-            }
-        }
-
-        return $result;
     }
 
     public static function run(PDO $pdo): void

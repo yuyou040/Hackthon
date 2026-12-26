@@ -24,7 +24,7 @@ serve.cmd 8091       :: 换端口
 php -c php.ini -S 127.0.0.1:8090 -t public public\router.php
 ```
 
-首次打开会自动创建 `data/app.db`、建表、写入五阶段模板、16 个 skill、28 个节点模板，以及一笔示例作业 `SCR-2026-0001`（进度 1/5，当前阶段 FD）。
+首次打开会自动创建 `data/app.db`、建表、写入五阶段模板、16 个 skill、13 个节点模板，以及一笔示例作业 `SCR-2026-0001`（进度 1/5，当前阶段 FD）。
 
 首次运行 `serve.cmd` 会自动从 `php.ini.example` 复制出 `php.ini`，**然后你需要把里面的 `extension_dir` 改成自己机器上 PHP 的 ext 目录**（`php.ini` 已被 `.gitignore` 忽略，不会带着别人的本机路径进仓库）。
 
@@ -153,15 +153,15 @@ node -e "const fs=require('fs'),R=require('@fluentui/react-components'),L=R.team
 
 ## 阶段与节点
 
-| 阶段 | 节点（按顺序） |
-| --- | --- |
-| PN 事前調査 | 模型报告 check → DD 素材 check → interface 报告做成 → PN 报告书做成 |
-| FD 基本設計 | IF 式样书 → 机能设计书 → CTD case 检查 |
-| DD 詳細設計 | 详细设计书 → UTD |
-| CT 結合試験 | CT log check → CT log review |
-| UT 単体試験 | UT log check → UT log review |
+| 阶段 | 预置节点（按顺序） | 数量 |
+| --- | --- | --- |
+| PN 事前調査 | 模型报告 check → DD 素材 check → interface 报告做成 → PN 报告书做成 | 4 |
+| FD 基本設計 | IF 式样书 → 机能设计书 → CTD case 检查 | 3 |
+| DD 詳細設計 | 详细设计书 → UTD | 2 |
+| CT 結合試験 | CT log check → CT log review | 2 |
+| UT 単体試験 | UT log check → UT log review | 2 |
 
-每个阶段末尾统一追加公共节点 **QA → L7 提交文本 → 提票文本**：PN 7 个、FD 6 个、DD / CT / UT 各 5 个节点，合计 28 个节点模板、16 个 skill。
+三个公共 skill **QA / L7 提交文本 / 提票文本** 不预设进任何阶段的节点链，平时不出现在流程里；需要时在任一阶段的「追加节点」表单里，从「公共追加（可选）」那一组勾上，节点就挂在该位置。所以默认 13 个模板节点、16 个 skill。
 
 PN 前三个节点吃的是外部素材——模型工具导出的 HTML 报告、两份 DD 素材、deladd 文件；第 4 个节点才汇总成 PN 报告书。三个检查没做完，报告书就没有依据，所以顺序不能调。
 

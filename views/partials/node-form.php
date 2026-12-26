@@ -28,8 +28,22 @@ declare(strict_types=1);
     </label>
     <div>
       <div class="muted" style="margin-bottom:6px">绑定 skill（按顺序执行，可多选）</div>
+      <?php
+      // QA / L7 提交文本 / 提票文本 是公共项，不进任何阶段的默认节点链，
+      // 只在「追加节点」这里按需勾选。
+      $commonNames = ['QA', 'L7 提交文本', '提票文本'];
+      $stageSkills = [];
+      $commonSkills = [];
+      foreach ($skills as $skill) {
+          if (in_array($skill['name'], $commonNames, true)) {
+              $commonSkills[] = $skill;
+          } else {
+              $stageSkills[] = $skill;
+          }
+      }
+      ?>
       <div class="skill-picker">
-        <?php foreach ($skills as $skill): ?>
+        <?php foreach ($stageSkills as $skill): ?>
           <label>
             <input type="checkbox" name="skill_ids[]" value="<?= (int) $skill['id'] ?>">
             <span>
@@ -42,6 +56,24 @@ declare(strict_types=1);
           </label>
         <?php endforeach; ?>
       </div>
+      <?php if ($commonSkills !== []): ?>
+        <div class="muted" style="margin:10px 0 6px">
+          公共追加（可选，不预设在任何阶段）
+        </div>
+        <div class="skill-picker">
+          <?php foreach ($commonSkills as $skill): ?>
+            <label>
+              <input type="checkbox" name="skill_ids[]" value="<?= (int) $skill['id'] ?>">
+              <span>
+                <?= e($skill['name']) ?>
+                <span class="muted">
+                  · 产出「<?= e($skill['produces']) ?>」
+                </span>
+              </span>
+            </label>
+          <?php endforeach; ?>
+        </div>
+      <?php endif; ?>
     </div>
     <div class="row">
       <button class="button button--primary button--sm" type="submit">保存节点</button>
